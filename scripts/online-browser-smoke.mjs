@@ -680,19 +680,27 @@ async function checkDialogLayouts(cdp, page, selector, options, roomCode) {
     })()`, `${selector} fixed footer and touch targets at ${width}`, options.timeoutMs));
     if (selector === '#onlineResponse') layouts.at(-1).decision = await checkResponseDecisionLayout(cdp, page);
     if (selector === '#onlineResult') {
+      const compactPortrait = width <= 480 && height > width;
       const actions = await evaluate(cdp, page, `(() => {
         const buttons = [...document.querySelectorAll('#onlineResult footer .btn')];
         const rects = buttons.map(button => button.getBoundingClientRect());
+        const [rematch, review, report, lobby] = rects;
         const primary = getComputedStyle(buttons[0]);
+        const compactPortrait = ${compactPortrait};
         return { order: buttons.map(button => button.id || 'report'),
           primaryFirst: primary.backgroundImage.includes('linear-gradient'),
-          sameRows: Math.abs(rects[0].top - rects[1].top) <= 1 && Math.abs(rects[2].top - rects[3].top) <= 1,
-          separated: rects[0].bottom <= rects[2].top && rects[1].bottom <= rects[3].top,
-          gaps: [rects[1].left - rects[0].right, rects[3].left - rects[2].right],
+          sameRows: Math.abs(report.top - lobby.top) <= 1 && Math.abs(review.top - (compactPortrait ? report.top : rematch.top)) <= 1,
+          separated: rematch.bottom <= (compactPortrait ? review.top : report.top),
+          primaryWidth: compactPortrait
+            ? Math.abs(rematch.left - review.left) <= 1 && Math.abs(rematch.right - lobby.right) <= 1
+            : Math.abs(rematch.width - review.width) <= 1,
+          gaps: [compactPortrait ? report.left - review.right : review.left - rematch.right, lobby.left - report.right],
+          fit: buttons.every(button => button.scrollWidth <= button.clientWidth + 1 && button.scrollHeight <= button.clientHeight + 1),
           quietSecondary: buttons.slice(2).every(button => { const style = getComputedStyle(button); return style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.borderTopColor === 'rgba(0, 0, 0, 0)'; }) };
       })()`);
       assert.deepEqual(actions.order, ['resultRematch', 'resultReview', 'report', 'resultLobby']);
-      assert.ok(actions.primaryFirst && actions.sameRows && actions.separated && actions.quietSecondary && actions.gaps.every(gap => Math.abs(gap - 8) <= 1), `Result actions lost their hierarchy: ${JSON.stringify(actions)}`);
+      assert.ok(actions.primaryFirst && actions.sameRows && actions.separated && actions.primaryWidth && actions.fit && actions.quietSecondary
+        && actions.gaps.every(gap => Math.abs(gap - 8) <= 1), `Result actions lost their hierarchy at ${width}x${height}: ${JSON.stringify(actions)}`);
       layouts.at(-1).actions = actions;
     }
     if (width === 844 || selector === '#onlineResult' && (width === 390 || height === 320)) {
