@@ -40,6 +40,7 @@ const elements = Object.fromEntries([
 
 const STORAGE_KEY_PREFIX = "star-card-duel:online-session:v2";
 const AUDIO_STORAGE_KEY = "star-card-duel:online-audio:v1";
+const CHAIN_REPLAY_WAITING_LABEL = "响应结束后可回放";
 const client = new OnlineDuelClient();
 const publicReport = installPublicReport(client);
 const authClient = new OnlineAuthClient();
@@ -865,9 +866,12 @@ function showRecoveryBrief(view) {
       elements.recoveryEvents.appendChild(item);
     }
   }
+  elements.recoveryContinue.textContent = brief.responsePending ? "返回牌桌" : "继续决斗";
   elements.recoveryReplay.hidden = !brief.chain;
-  elements.recoveryReplay.textContent = brief.chain?.label.replace("连锁结算", "连锁回放") || "连锁回放";
-  elements.recoveryReplay.title = brief.chain?.summary || "";
+  elements.recoveryReplay.disabled = brief.responsePending;
+  elements.recoveryReplay.textContent = brief.responsePending ? CHAIN_REPLAY_WAITING_LABEL
+    : brief.chain?.label.replace("连锁结算", "连锁回放") || "连锁回放";
+  elements.recoveryReplay.title = brief.responsePending ? CHAIN_REPLAY_WAITING_LABEL : brief.chain?.summary || "";
   elements.recoveryBrief.hidden = false;
   elements.recoveryContent.scrollTop = 0;
   document.body.dataset.onlineRecovery = "true";
@@ -2263,8 +2267,12 @@ function renderRoom(view) {
 function renderEvents(view) {
   const timeline = onlineEventTimeline(view);
   const chainCue = latestChainCue(view);
+  const responsePending = Boolean(view.machine?.responseWindow);
   elements.lastChainButton.hidden = !chainCue;
-  elements.lastChainButton.title = chainCue ? `${chainCue.label}：${chainCue.summary}` : "当前没有可回放的连锁";
+  elements.lastChainButton.disabled = responsePending;
+  elements.lastChainButton.textContent = responsePending ? CHAIN_REPLAY_WAITING_LABEL : "连锁回放";
+  elements.lastChainButton.title = responsePending ? CHAIN_REPLAY_WAITING_LABEL
+    : chainCue ? `${chainCue.label}：${chainCue.summary}` : "当前没有可回放的连锁";
   const latestId = timeline.reduce((max, entry) => Math.max(max, entry.id), 0);
   if (eventLogRoomCode !== view.roomCode || latestId < eventReadThroughId) {
     eventLogRoomCode = view.roomCode;
@@ -2386,7 +2394,8 @@ function render(view) {
   renderEvents(view);
   renderConnectionState(view);
   playPendingActionCue(view);
-  if (restoring) showRecoveryBrief(view);
+  if (elements.onlineResponse.open) hideRecoveryBrief();
+  else if (restoring) showRecoveryBrief(view);
   restoreAttackFocus(view);
 }
 

@@ -713,6 +713,7 @@ body[data-online-status] #onlineResult .online-rematch-status { margin-top: 12px
 body[data-online-status] #onlineResult footer { row-gap: 4px; }
 body[data-online-status] #onlineResult footer :is([data-public-report], #resultLobby) { border-color: transparent; color: #a5bacb; background: transparent; }
 body[data-online-status] #recoveryBrief footer { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+body[data-online-status] #recoveryBrief #recoveryReplay:disabled { border-color: rgba(144,178,196,.16); color: #a5bacb; background: transparent; }
 
 @media (orientation: portrait) and (max-width: 480px) {
   body[data-online-status] #onlineResult footer { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 8px; }

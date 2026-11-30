@@ -94,7 +94,8 @@ body[data-online-paused="true"] #handPanel { filter: saturate(.55) brightness(.7
 .online-log-toggle b { min-width: 19px; padding: 2px 5px; border-radius: 999px; color: #160d05; background: var(--gold); font-size: 9px; text-align: center; box-shadow: 0 0 15px rgba(246,189,96,.4); }
 .online-log-toggle[data-unread="true"] { border-color: rgba(246,189,96,.66); color: #ffe5a9; animation: online-log-alert 1.3s ease-in-out infinite; }
 .topbar .online-chain-replay-btn { border-color: rgba(255,116,176,.36); color: #ffd7e9; background: rgba(74,19,48,.5); }
-.topbar .online-chain-replay-btn:hover, .topbar .online-chain-replay-btn:focus-visible { border-color: rgba(255,116,176,.74); background: rgba(102,24,64,.72); box-shadow: 0 0 18px rgba(255,72,147,.14); }
+.topbar .online-chain-replay-btn:hover:not(:disabled), .topbar .online-chain-replay-btn:focus-visible { border-color: rgba(255,116,176,.74); background: rgba(102,24,64,.72); box-shadow: 0 0 18px rgba(255,72,147,.14); }
+.topbar .online-chain-replay-btn:disabled { border-color: rgba(144,178,196,.16); color: #a5bacb; background: transparent; }
 .online-event-log { position: absolute; z-index: 25; right: 12px; bottom: 54px; width: min(390px, calc(100% - 24px)); max-height: min(72%, 590px); overflow: hidden; border: 1px solid rgba(84,210,210,.34); border-radius: 13px; background: linear-gradient(155deg, rgba(18,31,44,.98), rgba(6,9,16,.99) 46%); box-shadow: 0 22px 60px rgba(0,0,0,.62), 0 0 30px rgba(84,210,210,.08); }
 .online-event-log > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 14px 9px; border-bottom: 1px solid rgba(255,255,255,.07); }
 .online-event-log > header > div { display: grid; gap: 2px; }

@@ -812,6 +812,7 @@ async function recoverLostResponseRequest(attacker, defender, selectedTrapIndex,
     && document.querySelector('#onlineResponse').open && document.body.dataset.onlineResponse === 'acting'
     && !(${paused}) && ${clock}`, 'reconnected defender has the attack response again', timeoutMs);
   assert.ok(resumed <= frozen && resumed >= frozen - 1, 'Reconnect did not restore the frozen time');
+  assert.equal(await evaluate(cdp, defender, `document.querySelector('#recoveryBrief').hidden`), true, 'An active response left a recovery summary underneath it');
   const selection = await evaluate(cdp, defender, `(() => {
     const choices = [...document.querySelectorAll('#responseChoices button')];
     const activate = document.querySelector('#responseActivate');
@@ -869,6 +870,54 @@ async function exerciseRecoveryActions(page, timeoutMs, artifactBase) {
   await reloadPage(cdp, page, timeoutMs);
   await click(cdp, page, '#recoveryContinue');
   return { layouts, landscapePath, openedLog: true, replayedChain: true };
+}
+
+async function exercisePendingRecovery(attacker, defender, options, roomCode) {
+  const { timeoutMs, artifactDir } = options;
+  await defender.cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+  await doubleClickText(cdp, defender, '#hand .card.action-ready', '镜光反制');
+  await waitForPage(cdp, defender, visibleExpression('#playerTraps .trap-slot:not(.empty)'), 'set the next response trap', timeoutMs);
+  await endTurn(cdp, defender, timeoutMs);
+  await waitForPage(cdp, attacker, visibleExpression('#playerField .slot[data-attack-state="ready"]'), 'second attack available', timeoutMs);
+  await attacker.cdp.send('Emulation.setDeviceMetricsOverride', { width: 568, height: 320, deviceScaleFactor: 1, mobile: false });
+  await doubleClick(cdp, attacker, '#playerField .slot[data-attack-state="ready"]');
+  await waitForPage(cdp, defender, visibleExpression('#onlineResponse[open]'), 'new response after a completed chain', timeoutMs);
+
+  await reloadPage(cdp, attacker, timeoutMs);
+  await waitForPage(cdp, attacker, textMatchExpression('#recoveryContinue', '返回牌桌'), 'waiting player can return to the board', timeoutMs);
+  assert.match(await evaluate(cdp, attacker, `document.querySelector('#recoveryStatus').textContent`), /等待.*响应/);
+  assert.equal(await evaluate(cdp, attacker, `(() => {
+    const replay = document.querySelector('#recoveryReplay'), menu = document.querySelector('#lastChainButton');
+    return !replay.hidden && replay.disabled && !menu.hidden && menu.disabled
+      && replay.textContent === '响应结束后可回放' && menu.textContent === replay.textContent;
+  })()`), true, 'Waiting player was offered a replay before the response ended');
+  await waitForPage(cdp, attacker, `document.querySelector('#recoveryBrief').getAnimations().every(animation => animation.playState === 'finished')`, 'waiting summary finished appearing', timeoutMs);
+  const screenshotPath = path.join(artifactDir, `online-recovery-waiting-${roomCode}.png`);
+  await writeFile(screenshotPath, Buffer.from((await attacker.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })).data, 'base64'));
+  await click(cdp, attacker, '#recoveryContinue');
+  await waitForPage(cdp, attacker, `document.querySelector('#recoveryBrief').hidden
+    && document.body.dataset.onlineResponse === 'waiting' && ${textMatchExpression('#duelHint', '等待对手响应')}`, 'board still waits for the same response', timeoutMs);
+
+  await reloadPage(cdp, defender, timeoutMs);
+  await waitForPage(cdp, defender, `document.body.dataset.onlineConnection === 'connected'
+    && document.querySelector('#onlineResponse').open && !document.querySelector('#responsePass').disabled`, 'responder can decide immediately after reconnect', timeoutMs);
+  assert.equal(await evaluate(cdp, defender, `document.querySelector('#recoveryBrief').hidden`), true, 'Responder was shown a redundant recovery summary');
+  assert.match(await evaluate(cdp, defender, `document.querySelector('#responseActivate').textContent`), /镜光反制/);
+  assert.match(await evaluate(cdp, defender, `document.querySelector('#responseBattleSummary').textContent`), /1200 点生命值伤害/);
+  await click(cdp, defender, '#responsePass');
+  await waitForPage(cdp, defender, textMatchExpression('#playerPanel', '1600 / 4000'), 'passing settles the weakened attacker’s hit once', timeoutMs);
+  assert.equal(await evaluate(cdp, defender, `document.querySelectorAll('#playerTraps .trap-slot:not(.empty)').length`), 1);
+  await waitForPage(cdp, attacker, textMatchExpression('#aiPanel', '1600 / 4000'), 'attacker sees the resolved response', timeoutMs);
+  const damageEntries = `[...document.querySelectorAll('#eventLogList strong')].map(event => event.textContent).filter(text => text.includes('1200 伤害'))`;
+  const beforeReplay = await evaluate(cdp, attacker, damageEntries);
+  assert.ok(beforeReplay.length > 0, 'Missing damage in the battle log');
+  await click(cdp, attacker, '#onlineToolsToggle');
+  await click(cdp, attacker, '#lastChainButton');
+  await waitForPage(cdp, attacker, textMatchExpression('#chainResolutionStage', '弱化力场'), 'previous chain is replayable after the response ends', timeoutMs);
+  await waitForPage(cdp, attacker, `document.querySelector('#chainResolutionStage').hidden`, 'replay ended', timeoutMs);
+  assert.equal(await evaluate(cdp, attacker, `document.querySelector('#aiPanel .life-value').textContent`), '1600 / 4000');
+  assert.deepEqual(await evaluate(cdp, attacker, damageEntries), beforeReplay, 'Replaying a chain modified the battle log');
+  await writeFile(path.join(artifactDir, `online-recovery-waiting-${roomCode}.json`), `${JSON.stringify({ roomCode, responsePrioritized: true, replayLockedUntilResolution: true, defenderLp: 1600, screenshotPath }, null, 2)}\n`);
 }
 
 async function exerciseResponseLoss(attacker, defender, spectator, options, roomCode) {
@@ -1711,6 +1760,7 @@ try {
     await exerciseSelectionExpiry(firstPage, secondPage, spectatorPage, options, roomCode);
   } else if (options.responseLoss) {
     await exerciseResponseLoss(firstPage, secondPage, spectatorPage, options, roomCode);
+    if (options.responseLoss === 'ack') await exercisePendingRecovery(firstPage, secondPage, options, roomCode);
   } else if (options.chainRhythm) {
     await exerciseChainRhythm(firstPage, secondPage, spectatorPage, options, roomCode);
   } else if (options.tributeChoices) {
