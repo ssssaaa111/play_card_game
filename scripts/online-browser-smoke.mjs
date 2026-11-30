@@ -12,6 +12,8 @@ import { DuelClientMessage, DuelServerMessage, OnlineCommandType } from "../src/
 
 const DEFAULT_FRONTEND_URL = "http://127.0.0.1:5221";
 const DEFAULT_DUEL_SERVER_URL = "http://127.0.0.1:5223";
+const FIRST_PLAYER = { handle: "browser_vitals_p1", name: "星野连锁研究协会首席跨区决斗挑战参赛选手第三席位" };
+const SECOND_PLAYER = { handle: "browser_vitals_p2", name: "MoonlightDuelChallenger2" };
 
 function parseArgs(argv) {
   const result = {
@@ -554,6 +556,40 @@ async function pressEnterOn(page, selector, timeoutMs) {
   await pressPageKey(page, 'Enter', 'Enter', 13);
 }
 
+async function checkLandscapeVitals(page, width, height, expectedLp, timeoutMs) {
+  const panels = await waitForPage(cdp, page, `(() => {
+    if (innerWidth !== ${width} || innerHeight !== ${height}) return null;
+    const panels = ['#aiPanel', '#playerPanel'].map(selector => {
+      const panel = document.querySelector(selector);
+      const name = panel.querySelector('.online-player-nickname');
+      const badge = panel.querySelector('.online-role-badge').getBoundingClientRect();
+      const title = panel.querySelector('.player-title').getBoundingClientRect();
+      const life = panel.querySelector('.life-bar').getBoundingClientRect();
+      const value = panel.querySelector('.life-value');
+      const text = document.createRange();
+      text.selectNodeContents(value);
+      const digits = text.getBoundingClientRect();
+      const bounds = panel.getBoundingClientRect();
+      const nameBox = name.getBoundingClientRect();
+      return { name: name.textContent, label: name.title, accessibleName: panel.getAttribute('aria-label'), lp: value.textContent,
+        elided: name.scrollWidth > name.clientWidth, offset: Math.round(life.top - bounds.top),
+        fits: nameBox.width > 0 && nameBox.left >= badge.right - 1 && nameBox.right <= title.right + 1
+          && title.bottom <= life.top + 1 && life.bottom <= bounds.bottom && digits.width > 0
+          && digits.left >= life.left && digits.right <= life.right && digits.top >= life.top - 1 && digits.bottom <= life.bottom + 1 };
+    });
+    return panels.every(panel => panel.fits) ? panels : null;
+  })()`, `player names and LP fit at ${width}x${height}`, timeoutMs);
+  for (const [index, expectedName] of [SECOND_PLAYER.name, FIRST_PLAYER.name].entries()) {
+    assert.equal(panels[index].name, expectedName);
+    assert.equal(panels[index].label, expectedName);
+    assert.ok(panels[index].accessibleName.includes(expectedName));
+    assert.equal(panels[index].lp, expectedLp[index]);
+  }
+  if (width <= 568) assert.ok(panels.every(panel => panel.elided), 'The narrow layouts did not exercise long-name truncation');
+  assert.equal(panels[0].offset, panels[1].offset, 'Player LP rows do not align');
+  return panels;
+}
+
 async function exerciseLandscapeHeader(page, options, roomCode) {
   const layouts = [];
   for (const [width, height] of [[480, 320], [512, 320], [844, 390], [568, 320]]) {
@@ -577,6 +613,7 @@ async function exerciseLandscapeHeader(page, options, roomCode) {
     })()`, `landscape header columns and room controls fit at ${width}x${height}`, options.timeoutMs);
     assert.equal(layout.roomCode, roomCode);
     assert.equal(layout.count, '观众 1');
+    layout.vitals = await checkLandscapeVitals(page, width, height, ['4000 / 4000', '4000 / 4000'], options.timeoutMs);
     layouts.push(layout);
   }
 
@@ -1761,8 +1798,8 @@ try {
   assert.equal(duelHealth.status, 200, "Duel server is not reachable");
 
   const [firstAccount, secondAccount, spectatorAccount] = await Promise.all([
-    ensureAccount(duelServer.origin, "browser_stage_p1", "星野演出测试"),
-    ensureAccount(secondDuelServer.origin, "browser_stage_p2", "月见演出测试"),
+    ensureAccount(duelServer.origin, FIRST_PLAYER.handle, FIRST_PLAYER.name),
+    ensureAccount(secondDuelServer.origin, SECOND_PLAYER.handle, SECOND_PLAYER.name),
     ensureAccount(duelServer.origin, "browser_stage_watch", "公开观战测试")
   ]);
   firstBrowser = await startBrowser(browserBin, firstProfileDir, options.timeoutMs);
@@ -2168,7 +2205,7 @@ try {
   await click(cdp, firstPage, '#playerField .slot[data-attack-state="ready"]');
   await click(cdp, firstPage, '#fieldAttackBtn');
   await waitForPage(cdp, firstPage, visibleExpression('.online-attack-preview[data-preview-mode="direct"]'), "compact direct-attack decision", options.timeoutMs);
-  assert.match(await evaluate(cdp, firstPage, `document.querySelector('.online-attack-route').textContent`), /日冕骑士.*月见演出测试/);
+  assert.ok((await evaluate(cdp, firstPage, `document.querySelector('.online-attack-route').textContent`)).includes(SECOND_PLAYER.name));
   assert.match(await evaluate(cdp, firstPage, `document.querySelector('.online-attack-outcome').textContent`), /预计造成 1700 伤害.*4000 → 2300/);
   assert.equal(await evaluate(cdp, firstPage, `document.querySelector('.online-attack-details').open`), false);
   assert.equal(await evaluate(cdp, firstPage, `document.querySelectorAll('#playerField .online-attack-source').length`), 1);
@@ -2257,14 +2294,14 @@ try {
   // Refresh must preserve the authenticated seat and pending response, without replaying history or applying damage.
   await reloadPage(cdp, secondPage, options.timeoutMs);
   await waitForPage(cdp, secondPage, visibleExpression("#onlineResponse[open] #responseActivate"), "restored trap response after refresh", options.timeoutMs);
-  assert.equal(await evaluate(cdp, secondPage, `document.querySelector("#accountName")?.textContent?.trim()`), "@browser_stage_p2");
+  assert.equal(await evaluate(cdp, secondPage, `document.querySelector("#accountName")?.textContent?.trim()`), `@${SECOND_PLAYER.handle}`);
   assert.equal(await evaluate(cdp, secondPage, `document.querySelector("#recoverySelfLp")?.textContent?.trim()`), "4000 LP");
   assert.equal(await evaluate(cdp, secondPage, visibleExpression("#actionStage")), false, "Refresh replayed an old public action");
   await installStageObserver(cdp, secondPage);
   await click(cdp, secondPage, "#responseActivate");
 
   try {
-    await waitForPage(cdp, firstPage, `(window.__onlineStageHistory || []).some((entry) => entry.text.includes("月见演出测试") && (entry.text.includes("直接攻击") || entry.text.includes("直接命中")))`, "direct-attack public target stage", options.timeoutMs);
+    await waitForPage(cdp, firstPage, `(window.__onlineStageHistory || []).some((entry) => entry.text.includes(${JSON.stringify(SECOND_PLAYER.name)}) && (entry.text.includes("直接攻击") || entry.text.includes("直接命中")))`, "direct-attack public target stage", options.timeoutMs);
   } catch (error) {
     const [history, currentStage, responseText] = await Promise.all([
       stageHistory(cdp, firstPage),
@@ -2301,6 +2338,13 @@ try {
   await pressPageKey(firstPage, 'Enter', 'Enter', 13);
   assert.equal(await evaluate(cdp, firstPage, `!document.querySelector('#fieldActionBar').hidden && document.querySelector('#fieldActionName').textContent === '疾风术士' && document.querySelector('#choiceActions').hidden`), true, 'Selecting the focused monster started another attack');
   await pressPageKey(firstPage, 'Escape', 'Escape', 27);
+  await firstPage.cdp.send('Emulation.setDeviceMetricsOverride', { width: 568, height: 320, deviceScaleFactor: 1, mobile: false });
+  const vitalsAfterDamage = await checkLandscapeVitals(firstPage, 568, 320, ['2800 / 4000', '4000 / 4000'], options.timeoutMs);
+  const openingVitals = landscapeHeader.layouts.find(layout => layout.width === 568).vitals;
+  assert.deepEqual(vitalsAfterDamage.map(panel => panel.offset), openingVitals.map(panel => panel.offset), 'Damage moved the LP rows');
+  const vitalsScreenshot = path.join(options.artifactDir, `online-landscape-vitals-${roomCode}.png`);
+  await writeFile(vitalsScreenshot, Buffer.from((await firstPage.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })).data, 'base64'));
+  await firstPage.cdp.send('Emulation.clearDeviceMetricsOverride');
   for (const page of [firstPage, secondPage]) {
     assert.equal(await evaluate(cdp, page, `window.__onlineRhythmHistory.some(beat => beat.hintKind === 'battle-result' && (beat.chain || beat.action || beat.damage))`), false, 'Single-trap receipt appeared during playback');
   }
@@ -2356,7 +2400,7 @@ try {
   await Promise.all([
     waitForPage(cdp, firstPage, visibleExpression("#onlineResult[open]"), "1P result", options.timeoutMs),
     waitForPage(cdp, secondPage, visibleExpression("#onlineResult[open]"), "2P result", options.timeoutMs),
-    waitForPage(cdp, spectatorPage, textMatchExpression("#watchPhase", "月见演出测试获胜"), "spectator result", options.timeoutMs)
+    waitForPage(cdp, spectatorPage, textMatchExpression("#watchPhase", `${SECOND_PLAYER.name}获胜`), "spectator result", options.timeoutMs)
   ]);
   assert.equal(await evaluate(cdp, firstPage, `document.querySelector("#resultSeriesScore")?.textContent?.trim()`), "0 : 1");
   assert.equal(await evaluate(cdp, secondPage, `document.querySelector("#resultSeriesScore")?.textContent?.trim()`), "1 : 0");
@@ -2493,7 +2537,7 @@ try {
   await click(cdp, spectatorPage, "#watchLeave");
   await waitForPage(cdp, firstPage, textMatchExpression("#onlineSpectatorCount", "观众 0"), "spectator left count", options.timeoutMs);
   assert.equal(await evaluate(cdp, spectatorPage, visibleExpression("#watchBoard")), false, "Leaving spectator retained the public board");
-  const lifecycle = { refreshedPendingResponse: true, refreshedSpectator: true, restoredRematchAcceptance: true, secondPlayerSummoned: true, spectatorLeft: true, openingTurn, battleHandoff, keyboardField, attackPreviewReturn, inspectorCloseFocus, guidanceLayouts, publicReportLayouts, responseLayouts, responseTakeover, resultLayouts, resultTakeover, landscapeHeader, browserFreezeResumed: true, beforeResume };
+  const lifecycle = { refreshedPendingResponse: true, refreshedSpectator: true, restoredRematchAcceptance: true, secondPlayerSummoned: true, spectatorLeft: true, openingTurn, battleHandoff, keyboardField, attackPreviewReturn, inspectorCloseFocus, guidanceLayouts, publicReportLayouts, responseLayouts, responseTakeover, resultLayouts, resultTakeover, landscapeHeader, vitalsAfterDamage, vitalsScreenshot, browserFreezeResumed: true, beforeResume };
   const reportPath = path.join(options.artifactDir, `online-action-stage-${roomCode}.json`);
   await writeFile(reportPath, `${JSON.stringify({ roomCode, screenshotPath, workspaceScreenshotPath, handFeedbackPath, pendingFeedback, fieldScreenshotPath, fieldCardLayout, handLayouts, inspectorLayouts, detailClickBoundary, ordinaryControls, handNavigationChecks, keyboardHand, monsterEffectsPath, attackChoicePath, attackChoiceLayouts, mobileLayout, selectionAppearance, firstStages, secondStages, rhythm, spectatorSummary, lifecycle }, null, 2)}\n`, "utf8");
   console.log(`online-browser-smoke passed (${roomCode}, consent spectator, queued action stage, refreshed trap response, 1200 damage, refreshed rematch, 2P summon)`);

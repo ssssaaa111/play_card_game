@@ -1404,10 +1404,19 @@ function renderDuelist(root, view, seatId, rival) {
   const active = view.turn.playerId === seatId;
   const identity = onlineIdentityView(view);
   const seatNumber = seatId === "p1" ? "1P" : "2P";
+  const name = seatName(view, seatId);
+  const safeName = escapeHtml(name);
   root.dataset.battleImpact = battleImpactForSeat(seatId);
   root.dataset.onlineRole = rival ? "opponent" : "self";
-  root.innerHTML = `<div class="duelist-face"><div class="duelist-figure ${rival ? "ai" : "player"}" aria-hidden="true"><img class="duelist-sprite" src="assets/duelist-${rival ? "ai" : "player"}.png" alt=""></div><div><div class="player-title"><span><b class="online-role-badge">${rival ? "对手" : "你"}</b>${escapeHtml(seatName(view, seatId))}</span><span class="life-caption">LP</span></div><div class="life-bar"><div class="life-fill" style="width:${Math.max(0, Math.min(100, player.lp / 40))}%"></div><span class="life-value">${player.lp} / 4000</span></div><div class="skill-line"><b class="online-seat-number">${seatNumber}</b> · ${seat?.connected ? "在线" : "断线重连中"} · 手牌 ${player.handCount}${active ? " · 当前回合" : ""}</div></div></div>`;
-  root.setAttribute("aria-label", `${rival ? "对手" : "当前玩家"} ${seatName(view, seatId)}，${seatNumber}${!rival && identity ? `，${identity.seatRole}` : ""}`);
+  root.innerHTML = `<div class="duelist-face">
+    <div class="duelist-figure ${rival ? "ai" : "player"}" aria-hidden="true"><img class="duelist-sprite" src="assets/duelist-${rival ? "ai" : "player"}.png" alt=""></div>
+    <div class="online-player-vitals">
+      <div class="player-title"><span class="online-player-identity"><b class="online-role-badge">${rival ? "对手" : "你"}</b><span class="online-player-nickname" title="${safeName}">${safeName}</span></span><span class="life-caption">LP</span></div>
+      <div class="life-bar"><div class="life-fill" style="width:${Math.max(0, Math.min(100, player.lp / 40))}%"></div><span class="life-value">${player.lp} / 4000</span></div>
+      <div class="skill-line"><b class="online-seat-number">${seatNumber}</b> · ${seat?.connected ? "在线" : "断线重连中"} · 手牌 ${player.handCount}${active ? " · 当前回合" : ""}</div>
+    </div>
+  </div>`;
+  root.setAttribute("aria-label", `${rival ? "对手" : "当前玩家"} ${name}，${seatNumber}${!rival && identity ? `，${identity.seatRole}` : ""}`);
   elements[rival ? "rivalDeckCount" : "playerDeckCount"].textContent = player.deckCount;
   elements[rival ? "rivalGraveCount" : "playerGraveCount"].textContent = player.grave.length;
   elements[rival ? "logRivalGraveCount" : "logSelfGraveCount"].textContent = player.grave.length;
