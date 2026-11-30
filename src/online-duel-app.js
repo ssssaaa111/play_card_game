@@ -7,6 +7,7 @@ import { createOnlineActionRunner } from "./online-action-runner.js?v=20261116-r
 import { createDirectActivationTracker } from "./direct-activation.js";
 import { createAudioController, createAudioSettings } from "./audio.js";
 import { createAnimationController } from "./animation.js";
+import { buildLifeDisplay } from "./life-display.js";
 import { createPhaseStageController, phaseStageCue } from "./phase-stage.js";
 import { renderTrapResponsePanel, buildTrapResponseView } from "./trap-response-renderer.js?v=20261117-response-takeover-1";
 import { selectTrapResponse } from "./response-state.js";
@@ -41,6 +42,7 @@ const elements = Object.fromEntries([
 const STORAGE_KEY_PREFIX = "star-card-duel:online-session:v2";
 const AUDIO_STORAGE_KEY = "star-card-duel:online-audio:v1";
 const CHAIN_REPLAY_WAITING_LABEL = "响应结束后可回放";
+const compactLandscapeVfx = window.matchMedia("(orientation: landscape) and (max-width: 1040px) and (max-height: 400px)");
 const client = new OnlineDuelClient();
 const publicReport = installPublicReport(client);
 const authClient = new OnlineAuthClient();
@@ -597,6 +599,7 @@ function clearActionStage({ clearQueue = true } = {}) {
   delete elements.actionStage.dataset.kind;
   delete elements.actionStage.dataset.actor;
   delete elements.actionStage.dataset.emphasis;
+  elements.actionStage.style.removeProperty("--online-compact-action-top");
   elements.actionStage.dataset.queueDepth = String(actionStageQueue.length);
   document.body.dataset.onlineActionStage = "false";
 }
@@ -678,6 +681,11 @@ function showActionStage(view, cue, model) {
   elements.actionStage.dataset.actor = cue.actor;
   elements.actionStage.dataset.emphasis = model.emphasis;
   elements.actionStage.dataset.queueDepth = String(actionStageQueue.length);
+  if (model.tone === "attack" && compactLandscapeVfx.matches) {
+    const hudBottom = Math.max(elements.aiPanel.getBoundingClientRect().bottom, elements.playerPanel.getBoundingClientRect().bottom);
+    // Leave room for the damage number and its entry animation below the HUD.
+    elements.actionStage.style.setProperty("--online-compact-action-top", `${hudBottom + 39}px`);
+  }
   elements.actionStage.appendChild(frame);
   elements.actionStage.hidden = false;
   document.body.dataset.onlineActionStage = "true";
@@ -914,7 +922,15 @@ function scheduleActionVfx(callback, delay) {
 function playOnlineLifeDelta(owner, amount) {
   animationController.playLifeDelta(owner, amount);
   const delta = elements.effectLayer.lastElementChild;
-  if (!delta?.classList.contains("life-delta") || elements.actionStage.hidden) return;
+  if (!delta?.classList.contains("life-delta")) return;
+  if (compactLandscapeVfx.matches) {
+    const panel = animationController.panelElement(owner).getBoundingClientRect();
+    delta.classList.add("online-compact-life-delta");
+    delta.style.setProperty("--x", `${panel.left + panel.width / 2}px`);
+    delta.style.setProperty("--y", `${panel.bottom + 6}px`);
+    return;
+  }
+  if (elements.actionStage.hidden) return;
   const bottom = elements.actionStage.getBoundingClientRect().bottom;
   // The number rises 28px; keep its whole motion below the action card.
   delta.style.setProperty("--y", `${Math.min(window.innerHeight - 64, Math.max(parseFloat(delta.style.getPropertyValue("--y")) || 0, bottom + 40))}px`);
@@ -1400,6 +1416,7 @@ function chooseFieldCard(id, { directActivate = false } = {}) {
 
 function renderDuelist(root, view, seatId, rival) {
   const player = view.players[seatId];
+  const life = buildLifeDisplay(player.lp);
   const seat = view.seats.find((entry) => entry.seatId === seatId);
   const active = view.turn.playerId === seatId;
   const identity = onlineIdentityView(view);
@@ -1412,7 +1429,7 @@ function renderDuelist(root, view, seatId, rival) {
     <div class="duelist-figure ${rival ? "ai" : "player"}" aria-hidden="true"><img class="duelist-sprite" src="assets/duelist-${rival ? "ai" : "player"}.png" alt=""></div>
     <div class="online-player-vitals">
       <div class="player-title"><span class="online-player-identity"><b class="online-role-badge">${rival ? "对手" : "你"}</b><span class="online-player-nickname" title="${safeName}">${safeName}</span></span><span class="life-caption">LP</span></div>
-      <div class="life-bar"><div class="life-fill" style="width:${Math.max(0, Math.min(100, player.lp / 40))}%"></div><span class="life-value">${player.lp} / 4000</span></div>
+      <div class="life-bar" data-tone="${life.tone}"><div class="life-fill" style="width:${life.percent}%"></div><span class="life-value">${life.current} / ${life.starting}</span></div>
       <div class="skill-line"><b class="online-seat-number">${seatNumber}</b> · ${seat?.connected ? "在线" : "断线重连中"} · 手牌 ${player.handCount}${active ? " · 当前回合" : ""}</div>
     </div>
   </div>`;

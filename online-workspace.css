@@ -95,6 +95,11 @@ body[data-online-status] .online-identity > small { display: block; max-width: 1
 .online-player-identity { display: flex; align-items: center; }
 .online-player-identity .online-role-badge { flex: 0 0 auto; white-space: nowrap; }
 .online-player-nickname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body[data-online-status] #app .duel-table .online-player-vitals .life-bar[data-tone="warning"] { border-color: #c58c46; }
+body[data-online-status] #app .duel-table .online-player-vitals .life-bar[data-tone="critical"] { border-color: #ee6882; background: #301723; }
+body[data-online-status] #app .duel-table .online-player-vitals .life-bar[data-tone="warning"] .life-fill { background: linear-gradient(90deg, #634420, #9b6931); }
+body[data-online-status] #app .duel-table .online-player-vitals .life-bar[data-tone="critical"] .life-fill { background: linear-gradient(90deg, #7b253d, #a63451); }
+body[data-online-status] #app .duel-table .online-player-vitals .life-bar[data-tone="critical"] .life-value { color: #fff1f4; }
 
 /* Readiness is quiet; selection and candidates carry the attention. */
 body[data-online-status="playing"][data-duel-turn="player"] #app .hand .card.action-ready:not(.selected) {
@@ -823,6 +828,22 @@ body[data-online-status] #app .duel-table #duelHint {
 :where(body[data-online-status]) #app .duel-table .center-line span { color: #e6eff7; background: #0b141e; }
 @media (orientation: landscape) and (max-height: 400px) and (max-width: 1040px) {
   body[data-online-status] #app .duel-table #duelHint { min-height: 28px; padding: 4px 8px; font-size: 12px; line-height: 1.35; }
+  body[data-online-status] #actionStage[data-kind="attack"] { top: var(--online-compact-action-top, 152px); }
+}
+.life-delta.online-compact-life-delta {
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 16px;
+  line-height: 1.15;
+  animation-name: online-compact-life-rise;
+}
+@keyframes online-compact-life-rise {
+  from { opacity: 0; transform: translate(calc(var(--x) - 50%), calc(var(--y) + 5px)); }
+  18%, 72% { opacity: 1; transform: translate(calc(var(--x) - 50%), var(--y)); }
+  to { opacity: 0; transform: translate(calc(var(--x) - 50%), calc(var(--y) - 4px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .life-delta.online-compact-life-delta { animation: none; transform: translate(calc(var(--x) - 50%), var(--y)); }
 }
 
 @media (orientation: landscape) and (max-height: 360px) and (max-width: 640px) {
