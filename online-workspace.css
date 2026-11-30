@@ -621,7 +621,7 @@ body[data-online-status] #fieldTargets .online-target small { font-size: 9px; }
 }
 
 /* Dialogs share a surface, spacing and action hierarchy across online flows. */
-body[data-online-status] :is(#onlineResponse, #cardInspector, #onlineResult, #choiceActions) {
+body[data-online-status] :is(#onlineResponse, #cardInspector, #onlineResult, #choiceActions, #recoveryBrief) {
   --online-dialog-space: clamp(12px, 2.5vw, 20px);
   --online-dialog-surface: #0d1621;
   --online-dialog-line: rgba(144, 178, 196, .22);
@@ -635,7 +635,7 @@ body[data-online-status] #cardInspector .online-inspector-backdrop {
   background: rgba(3, 7, 12, .76);
   backdrop-filter: blur(4px);
 }
-body[data-online-status] :is(#onlineResponse, #cardInspector, #onlineResult) .btn,
+body[data-online-status] :is(#onlineResponse, #cardInspector, #onlineResult, #recoveryBrief) .btn,
 body[data-online-status] #app #handCommand > #choiceActions :is(#choiceConfirmBtn, #choiceCancelBtn) {
   min-height: 44px;
   min-width: 44px;
@@ -649,16 +649,16 @@ body[data-online-status] #app #handCommand > #choiceActions :is(#choiceConfirmBt
   line-height: 1.35;
   white-space: normal;
 }
-body[data-online-status] :is(#onlineResponse, #cardInspector, #onlineResult) .btn.primary,
+body[data-online-status] :is(#onlineResponse, #cardInspector, #onlineResult, #recoveryBrief) .btn.primary,
 body[data-online-status] #app #handCommand > #choiceActions #choiceConfirmBtn {
   color: #211b10;
   border-color: #e4bc70;
   background: linear-gradient(135deg, #f6bd60, #ffdc96);
   font-weight: 800;
 }
-body[data-online-status] :is(#onlineResponse, #cardInspector, #onlineResult) .btn:hover:not(:disabled),
+body[data-online-status] :is(#onlineResponse, #cardInspector, #onlineResult, #recoveryBrief) .btn:hover:not(:disabled),
 body[data-online-status] #app #handCommand > #choiceActions .btn:hover:not(:disabled) { filter: brightness(1.12); }
-body[data-online-status] :is(#onlineResponse, #cardInspector, #onlineResult) .btn:focus-visible,
+body[data-online-status] :is(#onlineResponse, #cardInspector, #onlineResult, #recoveryBrief) .btn:focus-visible,
 body[data-online-status] #app #handCommand > #choiceActions .btn:focus-visible { outline: 2px solid #73e2d5; outline-offset: 2px; }
 body[data-online-status] :is(#onlineResponse, #cardInspector, #onlineResult) .btn:disabled,
 body[data-online-status] #app #handCommand > #choiceActions .btn:disabled { opacity: .45; cursor: not-allowed; }
@@ -671,7 +671,8 @@ body[data-online-status] #onlineResponse #responseStatus:empty { display: none; 
 body[data-online-status] #onlineResponse #responseError:empty { display: none; }
 body[data-online-status] #onlineResponse .online-response-preview { margin: 12px 0 0; color: #ffe5aa; }
 body[data-online-status] #onlineResponse footer,
-body[data-online-status] #onlineResult footer {
+body[data-online-status] #onlineResult footer,
+body[data-online-status] #recoveryBrief footer {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
@@ -711,11 +712,14 @@ body[data-online-status] #onlineResult .online-series-score { margin-top: 12px; 
 body[data-online-status] #onlineResult .online-rematch-status { margin-top: 12px; }
 body[data-online-status] #onlineResult footer { row-gap: 4px; }
 body[data-online-status] #onlineResult footer :is([data-public-report], #resultLobby) { border-color: transparent; color: #a5bacb; background: transparent; }
+body[data-online-status] #recoveryBrief footer { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 
 @media (orientation: portrait) and (max-width: 480px) {
   body[data-online-status] #onlineResult footer { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 8px; }
   body[data-online-status] #onlineResult #resultRematch { grid-column: 1 / -1; }
   body[data-online-status] #onlineResult footer .btn:not(.primary) { min-width: 0; padding-inline: 4px; font-size: 12px; }
+  body[data-online-status] #recoveryBrief footer { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; }
+  body[data-online-status] #recoveryBrief :is(#recoveryContinue, #recoveryLog:has(+ #recoveryReplay[hidden])) { grid-column: 1 / -1; }
 }
 
 @media (orientation: landscape) and (max-height: 540px) and (max-width: 1040px) {

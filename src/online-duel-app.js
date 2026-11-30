@@ -35,7 +35,7 @@ const elements = Object.fromEntries([
   "onlineResult", "resultKicker", "resultTitle", "resultSummary", "resultSelfLabel", "resultSelfName", "resultSelfLp", "resultRivalLabel", "resultRivalName", "resultRivalLp", "resultSeries", "resultSeriesScore", "resultSeriesDetail", "resultReview", "resultLobby", "resultRematch", "resultRematchStatus",
   "forfeitButton", "resultReopenButton", "onlineForfeit", "forfeitTitle", "forfeitSummary", "forfeitError", "forfeitCancel", "forfeitConfirm",
   "connectionOverlay", "connectionKicker", "connectionTitle", "connectionSummary", "connectionDetail", "connectionActions", "connectionRetry", "connectionLobby", "soundBtn", "lastChainButton", "effectLayer", "actionStage", "chainResolutionStage", "phaseStage",
-  "recoveryBrief", "recoveryKicker", "recoveryTitle", "recoveryClose", "recoverySelfLabel", "recoverySelfName", "recoverySelfLp", "recoveryTurn", "recoveryPhase", "recoveryRivalLabel", "recoveryRivalName", "recoveryRivalLp", "recoveryStatus", "recoveryEvents", "recoveryLog", "recoveryReplay", "recoveryContinue"
+  "recoveryBrief", "recoveryKicker", "recoveryTitle", "recoveryClose", "recoveryContent", "recoverySelfLabel", "recoverySelfName", "recoverySelfLp", "recoveryTurn", "recoveryPhase", "recoveryRivalLabel", "recoveryRivalName", "recoveryRivalLp", "recoveryStatus", "recoveryEvents", "recoveryLog", "recoveryReplay", "recoveryContinue"
 ].map((id) => [id, document.getElementById(id)]));
 
 const STORAGE_KEY_PREFIX = "star-card-duel:online-session:v2";
@@ -866,10 +866,10 @@ function showRecoveryBrief(view) {
     }
   }
   elements.recoveryReplay.hidden = !brief.chain;
-  elements.recoveryReplay.textContent = brief.chain ? `回放 ${brief.chain.label.replace("连锁结算 · ", "最近连锁 · ")}` : "回放最近连锁";
+  elements.recoveryReplay.textContent = brief.chain?.label.replace("连锁结算", "连锁回放") || "连锁回放";
   elements.recoveryReplay.title = brief.chain?.summary || "";
-  elements.recoveryContinue.textContent = "继续决斗";
   elements.recoveryBrief.hidden = false;
+  elements.recoveryContent.scrollTop = 0;
   document.body.dataset.onlineRecovery = "true";
 }
 

@@ -828,6 +828,49 @@ async function recoverLostResponseRequest(attacker, defender, selectedTrapIndex,
   return { before, frozen, resumed, selection };
 }
 
+async function exerciseRecoveryActions(page, timeoutMs, artifactBase) {
+  const layouts = [];
+  for (const [width, height] of [[320, 568], [390, 844], [568, 320], [844, 390]]) {
+    await page.cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    const layout = await waitForPage(cdp, page, `(() => {
+      const brief = document.querySelector('#recoveryBrief');
+      const content = document.querySelector('#recoveryContent');
+      const footer = brief.querySelector('footer').getBoundingClientRect();
+      const buttons = [...brief.querySelectorAll('footer button:not([hidden])')];
+      if (innerWidth !== ${width} || innerHeight !== ${height} || brief.hidden || buttons.length !== 3) return null;
+      const [primary, log, replay] = buttons.map(button => button.getBoundingClientRect());
+      content.scrollTop = content.scrollHeight;
+      const reachable = buttons.every(button => {
+        const box = button.getBoundingClientRect();
+        return box.height >= 44 && box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight
+          && button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      });
+      const arranged = ${width <= 480}
+        ? primary.bottom <= log.top && Math.abs(log.top - replay.top) <= 1 && Math.abs(primary.right - replay.right) <= 1
+        : Math.abs(primary.top - log.top) <= 1 && Math.abs(primary.top - replay.top) <= 1 && primary.right <= log.left && log.right <= replay.left;
+      return reachable && arranged && content.getBoundingClientRect().bottom <= footer.top + 1
+        ? { width: innerWidth, height: innerHeight, scrolled: content.scrollTop > 0, order: buttons.map(button => button.id) } : null;
+    })()`, `recovery actions stay reachable at ${width}x${height}`, timeoutMs);
+    assert.deepEqual(layout.order, ['recoveryContinue', 'recoveryLog', 'recoveryReplay']);
+    layouts.push(layout);
+  }
+  await page.cdp.send('Emulation.setDeviceMetricsOverride', { width: 568, height: 320, deviceScaleFactor: 1, mobile: false });
+  const landscapePath = `${artifactBase}-landscape.png`;
+  assert.equal(layouts.find(layout => layout.height === 320).scrolled, true, 'Short landscape did not exercise scrolling');
+  await evaluate(cdp, page, `document.querySelector('#recoveryContent').scrollTop = 0`);
+  await writeFile(landscapePath, Buffer.from((await page.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })).data, 'base64'));
+  await click(cdp, page, '#recoveryLog');
+  await waitForPage(cdp, page, textMatchExpression('#eventLog', '1200 伤害'), 'recovery opens the battle log', timeoutMs);
+  await click(cdp, page, '#eventLogClose');
+  await reloadPage(cdp, page, timeoutMs);
+  await click(cdp, page, '#recoveryReplay');
+  await waitForPage(cdp, page, textMatchExpression('#chainResolutionStage', '弱化力场'), 'recovery replays the completed chain', timeoutMs);
+  await waitForPage(cdp, page, `document.querySelector('#chainResolutionStage').hidden && document.querySelector('#recoveryBrief').hidden`, 'chain replay returns to the board', timeoutMs);
+  await reloadPage(cdp, page, timeoutMs);
+  await click(cdp, page, '#recoveryContinue');
+  return { layouts, landscapePath, openedLog: true, replayedChain: true };
+}
+
 async function exerciseResponseLoss(attacker, defender, spectator, options, roomCode) {
   const { timeoutMs, artifactDir, responseLoss } = options;
   const lostRequest = responseLoss !== 'ack';
@@ -906,6 +949,7 @@ async function exerciseResponseLoss(attacker, defender, spectator, options, room
     }
     const screenshotPath = `${artifactBase}.png`;
     await writeFile(screenshotPath, Buffer.from((await defender.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })).data, 'base64'));
+    let recoveryActions;
     if (responseLoss === 'request') {
       await defender.cdp.send('Emulation.setDeviceMetricsOverride', { width: 568, height: 320, deviceScaleFactor: 1, mobile: false });
       await waitForPage(cdp, defender, `(() => {
@@ -918,7 +962,7 @@ async function exerciseResponseLoss(attacker, defender, spectator, options, room
       })()`, 'retry hint and confirmation fit in the short landscape footer', timeoutMs);
       await click(cdp, defender, '#responseActivate');
     } else if (!lostRequest) {
-      await click(cdp, defender, '#recoveryContinue');
+      recoveryActions = await exerciseRecoveryActions(defender, timeoutMs, artifactBase);
     }
     await waitForPage(cdp, defender, `!document.querySelector('#onlineResponse').open && ${textMatchExpression('#playerPanel', `${defenderLp} / 4000`)}`, 'attack settled and closed the response', timeoutMs);
     assert.equal(await evaluate(cdp, defender, `document.querySelector('#responseStatus').textContent + document.querySelector('#responseCountdown').textContent`), '', 'Closed response retained its retry hint or countdown');
@@ -955,7 +999,7 @@ async function exerciseResponseLoss(attacker, defender, spectator, options, room
       assert.equal(retry.cardId, initial.cardId, 'The retry submitted a different trap');
       assert.ok(acknowledgements.has(retry.requestId), 'Manual retry never received its acknowledgement');
     }
-    const report = { roomCode, recoveredResponse, responseRequests: activations.length, acknowledgementReceived, timeoutEvents: timeoutEvents.size, defenderLp, resolution, continued: true, screenshotPath, expiryScreenshotPath };
+    const report = { roomCode, recoveredResponse, recoveryActions, responseRequests: activations.length, acknowledgementReceived, timeoutEvents: timeoutEvents.size, defenderLp, resolution, continued: true, screenshotPath, expiryScreenshotPath };
     await writeFile(`${artifactBase}.json`, `${JSON.stringify(report, null, 2)}\n`);
     console.log(`online-response-${artifactName}-smoke passed (${roomCode}, ${defenderLp} LP, continued turn)`);
   } finally {
