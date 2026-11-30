@@ -544,6 +544,16 @@ async function pressPageKey(page, key, code, windowsVirtualKeyCode, extra = {}) 
   await page.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode, modifiers: extra.modifiers || 0 });
 }
 
+async function pressEnterOn(page, selector, timeoutMs) {
+  await waitForPage(cdp, page, `(() => {
+    const target = document.querySelector(${JSON.stringify(selector)});
+    if (!target?.getClientRects().length || target.matches(':disabled')) return false;
+    target.focus({ preventScroll: true });
+    return document.activeElement === target;
+  })()`, `focus ${selector} for keyboard activation`, timeoutMs);
+  await pressPageKey(page, 'Enter', 'Enter', 13);
+}
+
 async function exerciseHandKeyboard(cdp, page, options, roomCode) {
   const before = await evaluate(cdp, page, `[...document.querySelectorAll('#hand .card')].map(card => card.dataset.cardUid)`);
   await page.cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
@@ -864,12 +874,23 @@ async function exerciseRecoveryActions(page, timeoutMs, artifactBase) {
   await waitForPage(cdp, page, textMatchExpression('#eventLog', '1200 伤害'), 'recovery opens the battle log', timeoutMs);
   await click(cdp, page, '#eventLogClose');
   await reloadPage(cdp, page, timeoutMs);
-  await click(cdp, page, '#recoveryReplay');
+  await pressEnterOn(page, '#recoveryReplay', timeoutMs);
   await waitForPage(cdp, page, textMatchExpression('#chainResolutionStage', '弱化力场'), 'recovery replays the completed chain', timeoutMs);
-  await waitForPage(cdp, page, `document.querySelector('#chainResolutionStage').hidden && document.querySelector('#recoveryBrief').hidden`, 'chain replay returns to the board', timeoutMs);
+  await waitForPage(cdp, page, `document.querySelector('#chainResolutionStage').hidden && document.querySelector('#recoveryBrief').hidden
+    && document.activeElement.matches('#hand:focus-visible')`, 'replay from summary restores keyboard focus to the hand', timeoutMs);
   await reloadPage(cdp, page, timeoutMs);
-  await click(cdp, page, '#recoveryContinue');
-  return { layouts, landscapePath, openedLog: true, replayedChain: true };
+  await pressEnterOn(page, '#recoveryReplay', timeoutMs);
+  await waitForPage(cdp, page, visibleExpression('#chainResolutionStage'), 'second manual replay begins', timeoutMs);
+  const movedFocus = await waitFor(async () => {
+    await pressPageKey(page, 'Tab', 'Tab', 9);
+    return evaluate(cdp, page, `document.activeElement !== document.body && document.activeElement.id`);
+  }, 'Tab moves focus during replay', timeoutMs);
+  await waitForPage(cdp, page, `document.querySelector('#chainResolutionStage').hidden`, 'second replay ended', timeoutMs);
+  assert.equal(await evaluate(cdp, page, `document.activeElement.id`), movedFocus, 'Replay unexpectedly moved focus away from the newly focused control');
+  await reloadPage(cdp, page, timeoutMs);
+  await pressEnterOn(page, '#recoveryContinue', timeoutMs);
+  assert.equal(await evaluate(cdp, page, `document.activeElement.id`), 'hand');
+  return { layouts, landscapePath, openedLog: true, replayedChain: true, replayFocus: 'hand', movedFocusPreserved: true, continueFocus: 'hand' };
 }
 
 async function exercisePendingRecovery(attacker, defender, options, roomCode) {
@@ -894,9 +915,14 @@ async function exercisePendingRecovery(attacker, defender, options, roomCode) {
   await waitForPage(cdp, attacker, `document.querySelector('#recoveryBrief').getAnimations().every(animation => animation.playState === 'finished')`, 'waiting summary finished appearing', timeoutMs);
   const screenshotPath = path.join(artifactDir, `online-recovery-waiting-${roomCode}.png`);
   await writeFile(screenshotPath, Buffer.from((await attacker.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })).data, 'base64'));
-  await click(cdp, attacker, '#recoveryContinue');
+  await pressEnterOn(attacker, '#recoveryContinue', timeoutMs);
   await waitForPage(cdp, attacker, `document.querySelector('#recoveryBrief').hidden
     && document.body.dataset.onlineResponse === 'waiting' && ${textMatchExpression('#duelHint', '等待对手响应')}`, 'board still waits for the same response', timeoutMs);
+  assert.equal(await evaluate(cdp, attacker, `document.activeElement.matches('#hand:focus-visible')`), true, 'Returning while waiting lost focus');
+  await pressPageKey(attacker, 'End', 'End', 35);
+  await waitForPage(cdp, attacker, `document.querySelector('#hand').scrollTop > 0`, 'keyboard can browse the hand after returning', timeoutMs);
+  const focusPath = path.join(artifactDir, `online-recovery-focus-${roomCode}.png`);
+  await writeFile(focusPath, Buffer.from((await attacker.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })).data, 'base64'));
 
   await reloadPage(cdp, defender, timeoutMs);
   await waitForPage(cdp, defender, `document.body.dataset.onlineConnection === 'connected'
@@ -912,12 +938,15 @@ async function exercisePendingRecovery(attacker, defender, options, roomCode) {
   const beforeReplay = await evaluate(cdp, attacker, damageEntries);
   assert.ok(beforeReplay.length > 0, 'Missing damage in the battle log');
   await click(cdp, attacker, '#onlineToolsToggle');
-  await click(cdp, attacker, '#lastChainButton');
+  await pressEnterOn(attacker, '#lastChainButton', timeoutMs);
   await waitForPage(cdp, attacker, textMatchExpression('#chainResolutionStage', '弱化力场'), 'previous chain is replayable after the response ends', timeoutMs);
-  await waitForPage(cdp, attacker, `document.querySelector('#chainResolutionStage').hidden`, 'replay ended', timeoutMs);
+  await waitForPage(cdp, attacker, `document.querySelector('#chainResolutionStage').hidden && !document.querySelector('#onlineTools').open
+    && document.activeElement.id === 'onlineToolsToggle'`, 'replay from the menu restores focus to its toggle', timeoutMs);
   assert.equal(await evaluate(cdp, attacker, `document.querySelector('#aiPanel .life-value').textContent`), '1600 / 4000');
   assert.deepEqual(await evaluate(cdp, attacker, damageEntries), beforeReplay, 'Replaying a chain modified the battle log');
-  await writeFile(path.join(artifactDir, `online-recovery-waiting-${roomCode}.json`), `${JSON.stringify({ roomCode, responsePrioritized: true, replayLockedUntilResolution: true, defenderLp: 1600, screenshotPath }, null, 2)}\n`);
+  const report = { roomCode, responsePrioritized: true, replayLockedUntilResolution: true, defenderLp: 1600,
+    returnFocus: 'hand', replayFocus: 'onlineToolsToggle', screenshotPath, focusPath };
+  await writeFile(path.join(artifactDir, `online-recovery-waiting-${roomCode}.json`), `${JSON.stringify(report, null, 2)}\n`);
 }
 
 async function exerciseResponseLoss(attacker, defender, spectator, options, roomCode) {

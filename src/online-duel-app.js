@@ -714,7 +714,7 @@ function clearChainResolutionStage({ rerender = false } = {}) {
   }
 }
 
-function playChainResolutionStage(view, cue, { replay = false } = {}) {
+function playChainResolutionStage(view, cue, { replay = false, returnFocus = null } = {}) {
   if (replay) clearActionReceipt();
   clearActionStage();
   clearChainResolutionStage();
@@ -799,6 +799,7 @@ function playChainResolutionStage(view, cue, { replay = false } = {}) {
     phaseStageController.resume();
     if (!phaseStageController.hasWork()) pumpActionStageQueue();
     if (client.view) render(client.view);
+    if (returnFocus && document.activeElement === document.body) focusDuelControl(returnFocus);
   }, cue.duration);
 }
 
@@ -806,13 +807,18 @@ function latestChainCue(view = client.view) {
   return onlineChainResolutionCue(view, view?.lastChainEvents?.length ? view.lastChainEvents : view?.recentEvents || []);
 }
 
+function focusDuelControl(preferred = elements.hand) {
+  if (document.querySelector("dialog[open]")) return;
+  const target = [preferred, elements.onlineToolsToggle].find(element => !element.matches(":disabled")
+    && !element.closest("[hidden],[inert]") && element.getClientRects().length);
+  target?.focus({ preventScroll: true });
+}
+
 function hideRecoveryBrief({ focus = false } = {}) {
   if (elements.recoveryBrief.hidden) return;
   elements.recoveryBrief.hidden = true;
   document.body.dataset.onlineRecovery = "false";
-  if (focus && !elements.endTurnButton.hidden && !elements.endTurnButton.disabled) {
-    elements.endTurnButton.focus({ preventScroll: true });
-  }
+  if (focus) focusDuelControl();
 }
 
 function rebaseRecoveredView(view) {
@@ -877,12 +883,14 @@ function showRecoveryBrief(view) {
   document.body.dataset.onlineRecovery = "true";
 }
 
-function replayLatestChain() {
+function replayLatestChain(event) {
   const cue = latestChainCue();
   if (!cue || chainResolutionActive || client.view?.machine?.responseWindow) return;
+  const fromMenu = event.currentTarget === elements.lastChainButton;
   hideRecoveryBrief();
   setEventLogOpen(false);
-  playChainResolutionStage(client.view, cue, { replay: true });
+  const returnFocus = fromMenu ? elements.onlineToolsToggle : elements.hand;
+  playChainResolutionStage(client.view, cue, { replay: true, returnFocus });
 }
 
 function captureFieldPositions(view) {
@@ -2695,8 +2703,10 @@ document.addEventListener("keydown", (event) => {
     elements.onlineToolsToggle.focus({ preventScroll: true });
     return;
   }
-  if (!elements.recoveryBrief.hidden) hideRecoveryBrief({ focus: true });
-  else cancelChoice();
+  if (!elements.recoveryBrief.hidden) {
+    const active = document.activeElement;
+    hideRecoveryBrief({ focus: active === document.body || elements.recoveryBrief.contains(active) });
+  } else cancelChoice();
 });
 elements.roomCodeInput.value = new URLSearchParams(window.location.search).get("room") || "";
 renderSoundButton();
