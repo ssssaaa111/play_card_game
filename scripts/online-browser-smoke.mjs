@@ -1288,7 +1288,7 @@ async function exerciseChainRhythm(firstPage, secondPage, spectatorPage, options
     await waitForPage(cdp, page, `document.querySelectorAll(${JSON.stringify(selector)}).length < ${before}`, `confirmed ${id}`, options.timeoutMs);
   };
   const nextRound = async () => {
-    await settle(firstPage);
+    await Promise.all([settle(firstPage), settle(secondPage)]);
     await endTurn(cdp, firstPage, options.timeoutMs);
     await waitForPage(cdp, secondPage, textMatchExpression('#turnLabel', '你的回合'), 'defender turn', options.timeoutMs);
     await endTurn(cdp, secondPage, options.timeoutMs);
@@ -1386,43 +1386,55 @@ async function exerciseChainRhythm(firstPage, secondPage, spectatorPage, options
   await settle(firstPage);
   playbackControls.replayResumed = await checkChainPlaybackControls(cdp, firstPage, false);
   assert.equal(await evaluate(cdp, firstPage, `window.__onlineRhythmHistory.slice(${beforeReplay}).some(beat => beat.damage || beat.action || beat.hintKind === 'battle-result')`), false, 'Manual replay must not repeat a hit, damage or old receipt');
-  let compactLifeImpact;
+  const compactViews = [
+    { page: firstPage, width: 568, panel: '#aiPanel', title: '决斗胜利', resultLp: '#resultRivalLp' },
+    { page: secondPage, width: 480, panel: '#playerPanel', title: '决斗败北', resultLp: '#resultSelfLp' }
+  ];
+  await Promise.all(compactViews.map(({ page, width }) => page.cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 320, deviceScaleFactor: 1, mobile: false })));
+  const compactHits = [];
   for (const lp of [600, 0]) {
     await nextRound();
-    const compactViews = [[firstPage, 568, '#aiPanel'], [secondPage, 480, '#playerPanel']];
-    if (lp === 600) {
-      await Promise.all(compactViews.map(([page, width]) => page.cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 320, deviceScaleFactor: 1, mobile: false })));
-    }
+    const damage = lp === 0 ? -600 : -1700;
     await doubleClick(cdp, firstPage, '#playerField .slot[data-attack-state="ready"]');
-    await waitForPage(cdp, secondPage, textMatchExpression('#playerPanel', `${lp} / 4000`), 'next direct-attack LP', options.timeoutMs);
-    if (lp === 600) {
-      compactLifeImpact = await Promise.all(compactViews.map(async ([page, width, selector]) => {
-        const layout = await waitForPage(cdp, page, `(() => {
-          const delta = document.querySelector('.online-compact-life-delta');
-          const stage = document.querySelector('#actionStage');
-          const panel = document.querySelector(${JSON.stringify(selector)});
-          if (!delta || delta.textContent !== '-1700' || Number(getComputedStyle(delta).opacity) < .9 || stage.hidden) return null;
-          const target = panel.getBoundingClientRect(), floating = delta.getBoundingClientRect();
-          const life = panel.querySelector('.life-value');
-          const bar = panel.querySelector('.life-bar');
-          return innerWidth === ${width} && innerHeight === 320 && life.textContent === '600 / 4000' && bar.dataset.tone === 'critical'
-            && bar.getBoundingClientRect().bottom <= target.bottom && floating.left >= 0 && floating.right <= innerWidth
-            && floating.top >= target.bottom && floating.bottom <= stage.getBoundingClientRect().top
-            && Math.abs((floating.left + floating.right) / 2 - (target.left + target.right) / 2) <= 1
-            ? { width: innerWidth, life: life.textContent, damage: delta.textContent, tone: bar.dataset.tone } : null;
-        })()`, `low LP and incoming damage are separately readable at ${width}x320`, options.timeoutMs);
-        const screenshotPath = path.join(options.artifactDir, `online-compact-life-${width}-${roomCode}.png`);
-        await writeFile(screenshotPath, Buffer.from((await page.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })).data, 'base64'));
-        return { ...layout, screenshotPath };
-      }));
-      await waitForPage(cdp, spectatorPage, textMatchExpression('#watchPlayers', '600 LP'), 'spectator sees the same low LP', options.timeoutMs);
-      await Promise.all(compactViews.map(async ([page]) => {
-        await settle(page);
-        await page.cdp.send('Emulation.clearDeviceMetricsOverride');
-      }));
-    }
+    compactHits.push(await Promise.all(compactViews.map(async ({ page, width, panel }) => {
+      const layout = await waitForPage(cdp, page, `(() => {
+        const delta = document.querySelector('.online-compact-life-delta');
+        const stage = document.querySelector('#actionStage');
+        const panel = document.querySelector(${JSON.stringify(panel)});
+        if (!delta || delta.textContent !== '${damage}' || Number(getComputedStyle(delta).opacity) < .9 || stage.hidden) return null;
+        const target = panel.getBoundingClientRect(), floating = delta.getBoundingClientRect();
+        const life = panel.querySelector('.life-value');
+        const bar = panel.querySelector('.life-bar');
+        return innerWidth === ${width} && innerHeight === 320 && life.textContent === '${lp} / 4000' && bar.dataset.tone === 'critical'
+          && bar.getBoundingClientRect().bottom <= target.bottom && floating.left >= 0 && floating.right <= innerWidth
+          && floating.top >= target.bottom && floating.bottom <= stage.getBoundingClientRect().top
+          && Math.abs((floating.left + floating.right) / 2 - (target.left + target.right) / 2) <= 1
+          ? { width: innerWidth, life: life.textContent, damage: delta.textContent, tone: bar.dataset.tone,
+              resultHidden: !document.querySelector('#onlineResult').open && document.querySelector('#resultReopenButton').hidden } : null;
+      })()`, `${lp} LP and incoming damage are separately readable at ${width}x320`, options.timeoutMs);
+      assert.equal(layout.resultHidden, true, 'The result or its entry point appeared over the hit');
+      const name = lp === 0 ? 'online-compact-lethal' : 'online-compact-life';
+      const screenshotPath = path.join(options.artifactDir, `${name}-${width}-${roomCode}.png`);
+      await writeFile(screenshotPath, Buffer.from((await page.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })).data, 'base64'));
+      return { ...layout, screenshotPath };
+    })));
+    await waitForPage(cdp, spectatorPage, `document.querySelector('.watch-player[data-seat="p2"] .watch-lp')?.textContent === '${lp} LP'`, 'spectator sees the same LP', options.timeoutMs);
   }
-  await Promise.all([firstPage, secondPage].map(page => waitForPage(cdp, page, visibleExpression('#onlineResult[open]'), 'lethal hit finishes before result', options.timeoutMs)));
+  const [compactLifeImpact, compactLethalImpact] = compactHits;
+  await waitForPage(cdp, spectatorPage, textMatchExpression('#watchPhase', `${FIRST_PLAYER.name}获胜`), 'spectator sees the same winner', options.timeoutMs);
+  const compactFinalResults = await Promise.all(compactViews.map(async ({ page, width, title, resultLp }) => {
+    await waitForPage(cdp, page, visibleExpression('#onlineResult[open]'), 'lethal hit finishes before result', options.timeoutMs);
+    const result = await evaluate(cdp, page, `({
+      title: document.querySelector('#resultTitle').textContent,
+      lp: document.querySelector(${JSON.stringify(resultLp)}).textContent,
+      focus: document.activeElement.id
+    })`);
+    assert.deepEqual(result, { title, lp: '0 LP', focus: 'resultRematch' });
+    const screenshotPath = path.join(options.artifactDir, `online-compact-result-${width}-${roomCode}.png`);
+    await writeFile(screenshotPath, Buffer.from((await page.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })).data, 'base64'));
+    await page.cdp.send('Emulation.clearDeviceMetricsOverride');
+    return { width, ...result, screenshotPath };
+  }));
   const histories = await Promise.all([firstPage, secondPage].map(page => evaluate(cdp, page, `window.__onlineRhythmHistory.map(({ key, ...beat }) => beat)`)));
   for (const history of histories) {
     assert.ok(history.some(beat => beat.chain), 'No chain playback recorded');
@@ -1465,7 +1477,7 @@ async function exerciseChainRhythm(firstPage, secondPage, spectatorPage, options
   })`);
   assert.ok(Object.values(detailTimeout).every(Boolean), `Expired chain card inspector did not return to the settled duel: ${JSON.stringify(detailTimeout)}`);
   assert.match(await evaluate(cdp, secondPage, `document.querySelector('#playerPanel').textContent`), /4000 \/ 4000/);
-  await writeFile(path.join(options.artifactDir, `online-chain-rhythm-${roomCode}.json`), `${JSON.stringify({ roomCode, histories, playbackControls, responseDecisions, compactLifeImpact, detailTimeout, responseDecisionLabels: true, rapidCommands: true, spectatorSynced: true, replayDidNotRepeatDamage: true, lethalResultWaited: true }, null, 2)}\n`);
+  await writeFile(path.join(options.artifactDir, `online-chain-rhythm-${roomCode}.json`), `${JSON.stringify({ roomCode, histories, playbackControls, responseDecisions, compactLifeImpact, compactLethalImpact, compactFinalResults, detailTimeout, responseDecisionLabels: true, rapidCommands: true, spectatorSynced: true, replayDidNotRepeatDamage: true, lethalResultWaited: true }, null, 2)}\n`);
   console.log(`online-chain-rhythm-smoke passed (${roomCode}, four links, response priority, detail timeout, damage, replay, lethal result, spectator)`);
 }
 

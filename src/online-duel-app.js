@@ -2099,6 +2099,7 @@ function renderGameResult(view) {
   elements.duelHint.dataset.tone = presentationPending() ? "neutral" : result.tone;
   if (lastResultKey === result.key) return;
   lastResultKey = result.key;
+  elements.resultReopenButton.hidden = true;
   if (resultRevealTimer) clearTimeout(resultRevealTimer);
   const revealResult = () => {
     if (presentationPending()) {
@@ -2106,6 +2107,7 @@ function renderGameResult(view) {
       return;
     }
     resultRevealTimer = null;
+    elements.resultReopenButton.hidden = false;
     if (elements.onlineResult.open) return;
     closeInspector();
     publicReport.close();
@@ -2117,7 +2119,7 @@ function renderGameResult(view) {
 }
 
 function openOnlineResult() {
-  if (!client.view?.gameOver) return;
+  if (!client.view?.gameOver || resultRevealTimer) return;
   closeInspector();
   if (!elements.onlineResult.open) elements.onlineResult.showModal();
   elements.resultRematch.focus({ preventScroll: true });
@@ -2276,7 +2278,7 @@ function renderRoom(view) {
   elements.onlineSpectatorCount.textContent = `观众 ${view.spectators?.count || 0}`;
   elements.forfeitButton.hidden = view.status !== "playing" || Boolean(view.gameOver);
   elements.forfeitButton.disabled = actionPending || forfeitPending || connectionPanel(view)?.kind === "self";
-  elements.resultReopenButton.hidden = !view.gameOver;
+  if (!view.gameOver) elements.resultReopenButton.hidden = true;
   elements.battleButton.hidden = Boolean(view.gameOver);
   elements.endTurnButton.hidden = Boolean(view.gameOver);
   const identity = onlineIdentityView(view);
