@@ -507,7 +507,7 @@ body[data-online-status="playing"][data-duel-turn="player"] #app .duel-table #pl
 }
 @media (orientation: landscape) and (max-height: 540px) and (max-width: 1040px) {
   body[data-online-status] #app .topbar {
-    grid-template-columns: minmax(92px,1fr) auto minmax(80px,auto) auto auto;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, clamp(58px, 12vw, 112px)) auto auto;
     grid-template-areas: "brand phase identity actions tools";
     gap: 6px;
     height: 52px;
@@ -516,13 +516,21 @@ body[data-online-status="playing"][data-duel-turn="player"] #app .duel-table #pl
   }
   body[data-online-status] .topbar .brand h1 { font-size: 13px; }
   body[data-online-status] .topbar .brand-mark { display: none; }
-  body[data-online-status] .topbar > .actions { display: flex; grid-column: auto; width: auto; padding-left: 0; }
-  body[data-online-status] .topbar > .actions .btn { min-width: 94px; width: auto; }
+  .online-brand-copy { min-width: 0; }
+  body[data-online-status] .topbar .brand .subtitle:has(.online-room-code:not([hidden])) .online-mode-label { display: none; }
+  body[data-online-status] .topbar .online-room-code { padding: 2px 4px; min-height: 22px; letter-spacing: .06em; }
+  body[data-online-status] .topbar .phase { min-width: 0; column-gap: 5px; }
+  body[data-online-status] .topbar > .online-session-hud { width: 100%; max-width: none; }
+  body[data-online-status] .topbar > .actions { display: flex; grid-column: auto; gap: 5px; width: auto; padding-left: 0; }
+  body[data-online-status] .topbar > .actions .btn:not(.online-result-reopen) { min-width: 0; width: auto; padding-inline: 8px; }
   .online-tools-menu { max-height: calc(100dvh - 68px); }
   body[data-online-status] #app .duel-table .field-monster-card { --field-stats-height: 18px; grid-template-rows: 12px minmax(0,1fr) var(--field-stats-height); }
   body[data-online-status] #app .duel-table .field-monster-card :is(.card-state-rail, .monster-element-chip) { display: none; }
   body[data-online-status] #app .duel-table .field-monster-card .stats { grid-template-columns: repeat(2,minmax(0,1fr)); grid-template-rows: 1fr; }
   body[data-online-status] #app .duel-table .field-monster-card .stat { font-size: 8px; }
+}
+@media (orientation: landscape) and (max-height: 540px) and (max-width: 720px) {
+  body[data-online-status] .topbar .online-turn-detail { display: none; }
 }
 
 /* Compact cards retain one action-state badge without taking another art row. */

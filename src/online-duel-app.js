@@ -1627,6 +1627,13 @@ function restoreAttackFocus(view) {
   elements.playerField.querySelector('.slot[data-attack-state="ready"]:not(:disabled)')?.focus({ preventScroll: true });
 }
 
+function renderTurnControlLabel(button, label) {
+  const [action, detail] = label.split(" · ");
+  button.firstElementChild.textContent = action;
+  button.lastElementChild.textContent = detail ? ` · ${detail}` : "";
+  button.setAttribute("aria-label", label);
+}
+
 function renderCommands(view, model) {
   const ownTurn = view.turn.playerId === view.viewerSeatId;
   const canAct = ownTurn && !actionPending && !chainResolutionActive && !view.gameOver && !view.machine.responseWindow;
@@ -1733,11 +1740,11 @@ function renderCommands(view, model) {
   elements.duelPanel.dataset.battleResult = !model && actionReceipt?.kind === "battle-result" ? actionReceipt.result : "none";
   elements.handGuide.textContent = view.gameOver ? "决斗已结束 · 可查看卡牌详情" : tributeDecision ? "选祭品与落点 · 确认后召唤" : model ? "确认或双击高亮候选执行" : "单击选择 · 双击快捷出牌";
   const inBattle = view.turn.phase === "battle";
-  elements.battleButton.textContent = turnControl.battle.label;
+  renderTurnControlLabel(elements.battleButton, turnControl.battle.label);
   elements.battleButton.title = chainResolutionActive ? "连锁演出结束后可继续操作。" : turnControl.battle.title;
   elements.battleButton.dataset.currentPhase = String(inBattle);
   elements.battleButton.disabled = !canAct || Boolean(selection) || openingBattleLocked || view.turn.phase !== "main" || !view.legalActions.can.endTurn;
-  elements.endTurnButton.textContent = chainResolutionActive ? "连锁演出中" : turnControl.endTurn.label;
+  renderTurnControlLabel(elements.endTurnButton, chainResolutionActive ? "连锁演出中" : turnControl.endTurn.label);
   elements.endTurnButton.title = chainResolutionActive ? "连锁演出结束后可继续操作。" : turnControl.endTurn.title;
   elements.endTurnButton.dataset.pendingActions = String(turnControl.requiresEndTurnConfirmation);
   elements.endTurnButton.dataset.confirming = String(turnControl.endTurn.confirming);
@@ -2240,7 +2247,7 @@ function renderRoom(view) {
   elements.copyRoomCode.hidden = false;
   elements.copyRoomCode.textContent = view.roomCode;
   elements.onlineSpectatorCount.hidden = !view.spectators?.enabled;
-  elements.onlineSpectatorCount.textContent = ` · 观众 ${view.spectators?.count || 0}`;
+  elements.onlineSpectatorCount.textContent = `观众 ${view.spectators?.count || 0}`;
   elements.forfeitButton.hidden = view.status !== "playing" || Boolean(view.gameOver);
   elements.forfeitButton.disabled = actionPending || forfeitPending || connectionPanel(view)?.kind === "self";
   elements.resultReopenButton.hidden = !view.gameOver;

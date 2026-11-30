@@ -554,6 +554,46 @@ async function pressEnterOn(page, selector, timeoutMs) {
   await pressPageKey(page, 'Enter', 'Enter', 13);
 }
 
+async function exerciseLandscapeHeader(page, options, roomCode) {
+  const layouts = [];
+  for (const [width, height] of [[480, 320], [512, 320], [844, 390], [568, 320]]) {
+    await page.cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    const layout = await waitForPage(cdp, page, `(() => {
+      if (innerWidth !== ${width} || innerHeight !== ${height}) return null;
+      const header = document.querySelector('.topbar');
+      const columns = ['.brand', '.phase', '.online-session-hud', '.actions', '.online-tools']
+        .map(selector => header.querySelector(selector).getBoundingClientRect());
+      const roomButton = document.querySelector('#copyRoomCode');
+      const room = roomButton.getBoundingClientRect();
+      const watchers = document.querySelector('#onlineSpectatorCount');
+      const count = watchers.getBoundingClientRect();
+      const height = header.getBoundingClientRect().height;
+      const widthOkay = columns.at(-1).right <= innerWidth && document.documentElement.scrollWidth <= innerWidth;
+      const separate = columns.every((column, index) => index === 0 || columns[index - 1].right <= column.left + 1);
+      const brandFits = room.left >= columns[0].left && room.right <= count.left + 1 && count.width > 0 && count.right <= columns[0].right + 1;
+      const roomReachable = roomButton.contains(document.elementFromPoint(room.x + room.width / 2, room.y + room.height / 2));
+      return widthOkay && separate && brandFits && height <= 60 && roomReachable && room.height >= 22
+        ? { width: innerWidth, height: innerHeight, headerHeight: height, roomCode: roomButton.textContent, count: watchers.textContent } : null;
+    })()`, `landscape header columns and room controls fit at ${width}x${height}`, options.timeoutMs);
+    assert.equal(layout.roomCode, roomCode);
+    assert.equal(layout.count, '观众 1');
+    layouts.push(layout);
+  }
+
+  const screenshotPath = path.join(options.artifactDir, `online-landscape-topbar-${roomCode}.png`);
+  await writeFile(screenshotPath, Buffer.from((await page.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })).data, 'base64'));
+  await click(cdp, page, '#copyRoomCode');
+  const copyFeedback = await waitForPage(cdp, page, `(() => {
+    const title = document.querySelector('#copyRoomCode').title;
+    return /已复制|可手动复制/.test(title) && title;
+  })()`, 'room invitation copy feedback', options.timeoutMs);
+  await click(cdp, page, '#onlineToolsToggle');
+  await waitForPage(cdp, page, visibleExpression('#onlineTools[open] #soundBtn'), 'landscape More menu opens', options.timeoutMs);
+  await pressPageKey(page, 'Escape', 'Escape', 27);
+  assert.equal(await evaluate(cdp, page, `!document.querySelector('#onlineTools').open && document.activeElement.id === 'onlineToolsToggle'`), true);
+  return { layouts, screenshotPath, copyFeedback, moreMenuOpened: true };
+}
+
 async function exerciseHandKeyboard(cdp, page, options, roomCode) {
   const before = await evaluate(cdp, page, `[...document.querySelectorAll('#hand .card')].map(card => card.dataset.cardUid)`);
   await page.cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
@@ -1861,6 +1901,7 @@ try {
   await click(cdp, firstPage, "#logToggle");
   await waitForPage(cdp, firstPage, visibleExpression("#eventLog"), "mobile battle log", options.timeoutMs);
   await click(cdp, firstPage, "#eventLogClose");
+  const landscapeHeader = await exerciseLandscapeHeader(firstPage, options, roomCode);
   await firstPage.cdp.send("Emulation.setDeviceMetricsOverride", { width: 844, height: 390, deviceScaleFactor: 1, mobile: false });
   await waitForPage(cdp, firstPage, `document.querySelector(".topbar").getBoundingClientRect().height <= 60 && document.documentElement.scrollWidth <= innerWidth`, "compact landscape header without overflow", options.timeoutMs);
   handLayouts.landscape = await checkHandLayout(cdp, firstPage);
@@ -2452,7 +2493,7 @@ try {
   await click(cdp, spectatorPage, "#watchLeave");
   await waitForPage(cdp, firstPage, textMatchExpression("#onlineSpectatorCount", "观众 0"), "spectator left count", options.timeoutMs);
   assert.equal(await evaluate(cdp, spectatorPage, visibleExpression("#watchBoard")), false, "Leaving spectator retained the public board");
-  const lifecycle = { refreshedPendingResponse: true, refreshedSpectator: true, restoredRematchAcceptance: true, secondPlayerSummoned: true, spectatorLeft: true, openingTurn, battleHandoff, keyboardField, attackPreviewReturn, inspectorCloseFocus, guidanceLayouts, publicReportLayouts, responseLayouts, responseTakeover, resultLayouts, resultTakeover, browserFreezeResumed: true, beforeResume };
+  const lifecycle = { refreshedPendingResponse: true, refreshedSpectator: true, restoredRematchAcceptance: true, secondPlayerSummoned: true, spectatorLeft: true, openingTurn, battleHandoff, keyboardField, attackPreviewReturn, inspectorCloseFocus, guidanceLayouts, publicReportLayouts, responseLayouts, responseTakeover, resultLayouts, resultTakeover, landscapeHeader, browserFreezeResumed: true, beforeResume };
   const reportPath = path.join(options.artifactDir, `online-action-stage-${roomCode}.json`);
   await writeFile(reportPath, `${JSON.stringify({ roomCode, screenshotPath, workspaceScreenshotPath, handFeedbackPath, pendingFeedback, fieldScreenshotPath, fieldCardLayout, handLayouts, inspectorLayouts, detailClickBoundary, ordinaryControls, handNavigationChecks, keyboardHand, monsterEffectsPath, attackChoicePath, attackChoiceLayouts, mobileLayout, selectionAppearance, firstStages, secondStages, rhythm, spectatorSummary, lifecycle }, null, 2)}\n`, "utf8");
   console.log(`online-browser-smoke passed (${roomCode}, consent spectator, queued action stage, refreshed trap response, 1200 damage, refreshed rematch, 2P summon)`);

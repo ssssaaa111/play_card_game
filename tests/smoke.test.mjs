@@ -137,7 +137,7 @@ test("online duel page keeps its room, board, and action mounts wired", () => {
   assert.match(app, /client\.resumeRoom\(session\)/);
   assert.match(app, /client\.setSpectatorConsent\(allowed\)/);
   assert.match(app, /new URL\("watch\.html", window\.location\.href\)/);
-  assert.match(app, /onlineSpectatorCount\.textContent = ` · 观众 \$\{view\.spectators\?\.count \|\| 0\}`/);
+  assert.match(app, /onlineSpectatorCount\.textContent = `观众 \$\{view\.spectators\?\.count \|\| 0\}`/);
   assert.match(app, /rebaseRecoveredView\(view\)/);
   assert.match(app, /elements\.lastChainButton\.addEventListener\("click", replayLatestChain\)/);
   assert.match(app, /function closeOnlineResponse\(\)[\s\S]*?elements\.onlineResponse\.close\(\)/);
