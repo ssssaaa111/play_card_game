@@ -1154,7 +1154,7 @@ function appendCardCollection(cards, title, choice = null) {
       entry.dataset.selected = String(candidate.selected);
       const detailButton = document.createElement("button");
       detailButton.type = "button";
-      detailButton.className = "online-grave-detail";
+      detailButton.className = "btn online-grave-detail";
       detailButton.dataset.cardId = card.id;
       detailButton.setAttribute("aria-label", `查看${card.name}详情`);
       detailButton.textContent = "查看详情";

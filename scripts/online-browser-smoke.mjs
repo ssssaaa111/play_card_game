@@ -785,11 +785,30 @@ async function checkCompactResultSummary(cdp, page) {
   return summary;
 }
 
+function dialogActionLayoutExpression(confirmSelector, cancelSelector) {
+  return `(() => {
+    const confirm = document.querySelector(${JSON.stringify(confirmSelector)});
+    const cancel = document.querySelector(${JSON.stringify(cancelSelector)});
+    const footer = confirm.closest('footer').getBoundingClientRect();
+    const a = confirm.getBoundingClientRect(), b = cancel.getBoundingClientRect();
+    const primary = getComputedStyle(confirm), secondary = getComputedStyle(cancel);
+    const gap = b.left - a.right;
+    const reachable = (button, box) => box.width >= 44 && box.height >= 44 && box.top >= footer.top
+      && box.bottom <= footer.bottom && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth
+      && button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    return Math.abs(a.top - b.top) <= 1 && Math.abs(a.width - b.width) <= 1 && Math.abs(gap - 8) <= 1
+      && primary.borderRadius === '8px' && secondary.borderRadius === '8px'
+      && primary.backgroundImage.includes('linear-gradient') && secondary.backgroundImage === 'none'
+      && secondary.backgroundColor === 'rgb(23, 37, 51)' && reachable(confirm, a) && reachable(cancel, b)
+      ? { confirmHeight: a.height, cancelHeight: b.height, gap, buttonRadius: primary.borderRadius } : null;
+  })()`;
+}
+
 async function checkDialogLayouts(cdp, page, selector, options, roomCode) {
   const layouts = [];
   const sizes = selector === '#onlineResult'
     ? [[1440, 900], [3840, 2160], [390, 844], [320, 568], [844, 390], [568, 320], [480, 320]]
-    : [[1440, 900], [390, 844], [320, 720], [844, 390]];
+    : [[1440, 900], [390, 844], [320, 720], [844, 390], [480, 320]];
   for (const [width, height] of sizes) {
     await page.cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     if (selector === '#onlineResponse') {
@@ -831,9 +850,10 @@ async function checkDialogLayouts(cdp, page, selector, options, roomCode) {
       layouts.at(-1).actions = actions;
       if (width > height && height <= 400) layouts.at(-1).summary = await checkCompactResultSummary(cdp, page);
     }
-    if (width === 844 || selector === '#onlineResult' && (width === 390 || height === 320)) {
+    if (width === 844 || height === 320 || selector === '#onlineResult' && width === 390) {
       const image = await page.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
-      const name = selector === '#onlineResult' ? `online-result-actions-${width}x${height}` : `${selector.slice(1)}-landscape`;
+      const name = selector === '#onlineResult' ? `online-result-actions-${width}x${height}`
+        : width === 844 ? 'onlineResponse-landscape' : `online-response-actions-${width}x${height}`;
       await writeFile(path.join(options.artifactDir, `${name}-${roomCode}.png`), Buffer.from(image.data, 'base64'));
     }
   }
@@ -852,11 +872,13 @@ async function checkResponseDecisionLayout(cdp, page) {
     return { width: innerWidth, height: innerHeight,
       countdownVisible: footer.contains(timer) && rect.height > 0 && rect.top >= bounds.top && rect.bottom <= activate.top && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth,
       countdownText: timer.textContent,
+      actions: ${dialogActionLayoutExpression('#responseActivate', '#responsePass')},
       noRepeatedInstructions: status.textContent === '' && !dialog.querySelector('.online-response-rule'),
       candidateEffectsVisible: [...dialog.querySelectorAll('.trap-choice-effect')].every(effect => effect.textContent.trim().length > 0),
       scrolledBody: document.querySelector('.online-response-scroll').scrollTop };
   })()`);
-  assert.ok(layout.countdownVisible && /秒/.test(layout.countdownText), `Response countdown left the fixed actions: ${JSON.stringify(layout)}`);
+  assert.ok(layout.countdownVisible && /秒/.test(layout.countdownText) && layout.actions,
+    `Response countdown or actions left the fixed footer: ${JSON.stringify(layout)}`);
   assert.ok(layout.noRepeatedInstructions && layout.candidateEffectsVisible, 'Response repeats instructions or lost candidate effects');
   return layout;
 }
@@ -1399,6 +1421,12 @@ async function exerciseChainRhythm(firstPage, secondPage, spectatorPage, options
   await evaluate(cdp, firstPage, `(() => { const scroll = document.querySelector('.online-response-scroll'); scroll.scrollTop = scroll.scrollHeight; })()`);
   responseDecisions.cl4Landscape = await checkResponseDecisionLayout(cdp, firstPage);
   await writeFile(path.join(options.artifactDir, `online-response-decision-CL4-${roomCode}.png`), Buffer.from((await firstPage.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })).data, 'base64'));
+  await firstPage.cdp.send('Emulation.setDeviceMetricsOverride', { width: 480, height: 320, deviceScaleFactor: 1, mobile: false });
+  await waitForPage(cdp, firstPage, 'innerWidth === 480 && innerHeight === 320', 'CL4 short landscape viewport', options.timeoutMs);
+  await evaluate(cdp, firstPage, `(() => { const scroll = document.querySelector('.online-response-scroll'); scroll.scrollTop = scroll.scrollHeight; })()`);
+  responseDecisions.cl4ShortLandscape = await checkResponseDecisionLayout(cdp, firstPage);
+  assert.ok(responseDecisions.cl4ShortLandscape.scrolledBody > 0, 'Long chain response needs a scrollable body at 480×320');
+  await writeFile(path.join(options.artifactDir, `online-response-decision-CL4-480x320-${roomCode}.png`), Buffer.from((await firstPage.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })).data, 'base64'));
   responseDecisions.cl4Rotated = await rotateSelectedResponse(cdp, firstPage, 320, 568, options.timeoutMs);
   await click(cdp, firstPage, '#responseActivate');
   await firstPage.cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
@@ -1751,7 +1779,7 @@ async function exerciseEffectChoices(firstPage, secondPage, spectatorPage, optio
   await waitForPage(cdp, firstPage, visibleExpression('#cardInspector[open][data-grave-choice="true"]'), 'hand double-click keeps multi-target grave picker open', options.timeoutMs);
   const graveLayouts = {};
   let graveMobilePath;
-  for (const [width, height] of [[1440, 900], [390, 844], [320, 720], [844, 390], [568, 320]]) {
+  for (const [width, height] of [[1440, 900], [390, 844], [320, 720], [844, 390], [568, 320], [480, 320]]) {
     const shortLandscape = width > height && height <= 400;
     await firstPage.cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     graveLayouts[width] = await waitForPage(cdp, firstPage, `(() => {
@@ -1759,17 +1787,28 @@ async function exerciseEffectChoices(firstPage, secondPage, spectatorPage, optio
       const content = document.querySelector('#inspectorContent');
       const contentRect = content.getBoundingClientRect();
       const footer = document.querySelector('#graveChoiceActions').getBoundingClientRect();
-      const confirm = document.querySelector('#graveChoiceConfirm').getBoundingClientRect();
+      const actions = ${dialogActionLayoutExpression('#graveChoiceConfirm', '#graveChoiceCancel')};
       const firstTargetsVisible = [...content.querySelectorAll('.online-grave-entry[data-eligible="true"]')].every(entry => {
         const bounds = entry.getBoundingClientRect();
-        return bounds.top >= contentRect.top && bounds.bottom <= contentRect.bottom;
+        const details = entry.querySelector('.online-grave-detail');
+        const detailBounds = details.getBoundingClientRect();
+        const detailStyle = getComputedStyle(details);
+        return bounds.top >= contentRect.top && bounds.bottom <= contentRect.bottom && detailBounds.height >= 44
+          && detailStyle.borderRadius === '8px' && detailStyle.backgroundColor === 'rgb(23, 37, 51)'
+          && details.contains(document.elementFromPoint(detailBounds.x + detailBounds.width / 2, detailBounds.y + detailBounds.height / 2));
       });
-      return innerWidth === ${width} && innerHeight === ${height} && panel.top >= 0 && panel.bottom <= innerHeight && contentRect.bottom <= footer.top && confirm.bottom <= panel.bottom && confirm.height >= 44 && content.scrollWidth <= content.clientWidth + 2 && (innerWidth < 1040 || content.scrollHeight <= content.clientHeight + 2) && (!${shortLandscape} || firstTargetsVisible)
-        ? { width: innerWidth, height: innerHeight, panelHeight: panel.height, confirmVisible: true, firstTargetsVisible } : null;
+      return innerWidth === ${width} && innerHeight === ${height} && panel.top >= 0 && panel.bottom <= innerHeight
+        && contentRect.bottom <= footer.top && footer.bottom <= panel.bottom && actions && content.scrollWidth <= content.clientWidth + 2
+        && (innerWidth < 1040 || content.scrollHeight <= content.clientHeight + 2) && (!${shortLandscape} || firstTargetsVisible)
+        ? { width: innerWidth, height: innerHeight, panelHeight: panel.height, confirmVisible: true, firstTargetsVisible, actions } : null;
     })()`, 'grave choice scrolls above fixed confirmation', options.timeoutMs);
     if (width === 320) {
       graveMobilePath = path.join(options.artifactDir, `online-grave-choice-mobile-${roomCode}.png`);
       await writeFile(graveMobilePath, Buffer.from((await firstPage.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })).data, 'base64'));
+    }
+    if (width === 480) {
+      const graveLandscapePath = path.join(options.artifactDir, `online-grave-choice-480x320-${roomCode}.png`);
+      await writeFile(graveLandscapePath, Buffer.from((await firstPage.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })).data, 'base64'));
     }
   }
   await firstPage.cdp.send('Emulation.clearDeviceMetricsOverride');
