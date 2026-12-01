@@ -715,7 +715,7 @@ body[data-online-status] #cardInspector #inspectorContent { min-height: 0; align
 body[data-online-status] #cardInspector .online-inspector-entry { align-items: start; }
 body[data-online-status] #cardInspector .online-inspector-entry > .card { pointer-events: none; }
 body[data-online-status] #cardInspector .online-inspector-entry > .card .card-text { display: none; }
-body[data-online-status] #cardInspector .online-inspector-entry > .card:not(.monster) .stats { display: none; }
+body[data-online-status] #cardInspector #inspectorContent :is(.online-inspector-entry, .online-zone-card) > .card:not(.monster) .stats { display: none; }
 body[data-online-status] #cardInspector .online-inspector-effect { flex: initial; min-height: 0; }
 body[data-online-status] #cardInspector .online-inspector-meta dd { min-width: 0; overflow-wrap: anywhere; }
 body[data-online-status] #cardInspector .online-inspector-hint { margin: 0; }
