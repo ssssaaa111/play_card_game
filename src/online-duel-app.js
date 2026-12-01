@@ -1154,7 +1154,7 @@ function appendCardCollection(cards, title, choice = null) {
       entry.dataset.selected = String(candidate.selected);
       const detailButton = document.createElement("button");
       detailButton.type = "button";
-      detailButton.className = "online-grave-detail";
+      detailButton.className = "btn online-grave-detail";
       detailButton.dataset.cardId = card.id;
       detailButton.setAttribute("aria-label", `查看${card.name}详情`);
       detailButton.textContent = "查看详情";
@@ -1208,7 +1208,7 @@ function showCards(cards, title = "卡牌详情", { collection = false, preserve
   } else if (preserveCollection && !elements.inspectorBack.hidden) {
     elements.inspectorBack.focus({ preventScroll: true });
   }
-  if (collection) elements.inspectorContent.scrollTop = inspectorCollection.scrollTop;
+  elements.inspectorContent.scrollTop = collection ? inspectorCollection.scrollTop : 0;
 }
 
 function showGrave(seatId) {
@@ -1250,10 +1250,12 @@ function refreshGraveChoice(view, model) {
     closeInspector();
     inspectorCollection = null;
   } else if (elements.cardInspector.dataset.collection === "true") {
-    const focusedId = document.activeElement?.dataset.cardId;
+    const focused = document.activeElement;
+    const focusSelector = focused?.matches(".online-grave-detail") ? ".online-grave-detail" : "[data-grave-select]";
     inspectorCollection.scrollTop = elements.inspectorContent.scrollTop;
     showGrave(choice.seatId);
-    [...elements.inspectorContent.querySelectorAll("[data-grave-select]")].find(button => button.dataset.cardId === focusedId)?.focus({ preventScroll: true });
+    [...elements.inspectorContent.querySelectorAll(focusSelector)]
+      .find(button => button.dataset.cardId === focused?.dataset.cardId && !button.disabled)?.focus({ preventScroll: true });
   }
 }
 
@@ -2023,6 +2025,7 @@ function renderResponse(view) {
       publicReport.close();
       setEventLogOpen(false);
       elements.onlineResponse.showModal();
+      elements.onlineResponse.querySelector(".online-response-scroll").scrollTop = 0;
       elements[panel.singleChoice ? "responseActivate" : "responsePass"].focus({ preventScroll: true });
     }
   } else closeOnlineResponse();

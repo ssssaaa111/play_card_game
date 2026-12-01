@@ -617,11 +617,7 @@ body[data-online-status] #cardInspector[data-grave-choice="true"] .online-inspec
 .online-grave-entry[data-selected="true"] .online-zone-card { border-color: #73e2d5; box-shadow: inset 0 0 0 1px #73e2d5; background: #163139; }
 .online-grave-entry .online-grave-reason { margin-top: 3px; color: #e5c68c; font-size: 9px; white-space: normal; }
 .online-grave-entry[data-selected="true"] .online-grave-reason { color: #a7f6e4; }
-.online-grave-detail { min-height: 30px; border: 1px solid rgba(115,226,213,.25); border-radius: 5px; color: #a9c7d1; background: #14222e; font: inherit; font-size: 10px; cursor: pointer; }
-.online-grave-detail:focus-visible { outline: 2px solid #73e2d5; }
-.online-grave-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; padding-top: 10px; border-top: 1px solid rgba(115,226,213,.25); background: #0d131f; }
 .online-grave-actions > span { grid-column: 1 / -1; color: #b0eadd; font-size: 11px; }
-.online-grave-actions .btn { width: 100%; min-height: 42px; }
 body[data-online-status] #fieldTargets .online-target { min-height: 40px; margin: 0; padding: 6px 9px; gap: 3px; }
 body[data-online-status] #fieldTargets .online-target strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 body[data-online-status] #fieldTargets .online-target small { font-size: 9px; }
@@ -687,21 +683,24 @@ body[data-online-status] :is(#onlineResponse, #cardInspector, #onlineResult) .bt
 body[data-online-status] #app #handCommand > #choiceActions .btn:disabled { opacity: .45; cursor: not-allowed; }
 body[data-online-status] #app #handCommand > #choiceActions { gap: 8px; border-radius: 16px; }
 body[data-online-status] #app #handCommand > #choiceActions :is(#choiceConfirmBtn, #choiceCancelBtn) { height: 44px; }
-body[data-online-status] #onlineResponse .online-response-scroll { padding: var(--online-dialog-space); }
+body[data-online-status] #onlineResponse .online-response-scroll { padding: var(--online-dialog-space); overscroll-behavior: contain; }
+body[data-online-status] #onlineResponse .online-response-scroll,
+body[data-online-status] #cardInspector[data-collection="true"] #inspectorContent { scrollbar-color: #576b7c var(--online-dialog-surface); }
+body[data-online-status] #onlineResponse .trap-choice-card,
+body[data-online-status] #cardInspector[data-grave-choice="true"] .online-zone-card { border-radius: 8px; }
 body[data-online-status] #onlineResponse header { margin-bottom: 12px; }
 body[data-online-status] #onlineResponse header > p { margin: 8px 0 0; color: #a5bacb; font-size: 12px; }
 body[data-online-status] #onlineResponse #responseStatus:empty { display: none; }
 body[data-online-status] #onlineResponse #responseError:empty { display: none; }
 body[data-online-status] #onlineResponse .online-response-preview { margin: 12px 0 0; color: #ffe5aa; }
-body[data-online-status] #onlineResponse footer,
-body[data-online-status] #onlineResult footer,
-body[data-online-status] #recoveryBrief footer {
+body[data-online-status] :is(#onlineResponse, #onlineResult, #recoveryBrief) footer,
+body[data-online-status] #cardInspector .online-grave-actions:not([hidden]) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   width: 100%;
   margin: 0;
-  padding: 12px var(--online-dialog-space);
+  padding: var(--online-dialog-footer-padding, 12px var(--online-dialog-space));
   border-top: 1px solid var(--online-dialog-line);
   background: var(--online-dialog-surface);
   box-shadow: none;
@@ -716,7 +715,7 @@ body[data-online-status] #cardInspector #inspectorContent { min-height: 0; align
 body[data-online-status] #cardInspector .online-inspector-entry { align-items: start; }
 body[data-online-status] #cardInspector .online-inspector-entry > .card { pointer-events: none; }
 body[data-online-status] #cardInspector .online-inspector-entry > .card .card-text { display: none; }
-body[data-online-status] #cardInspector .online-inspector-entry > .card:not(.monster) .stats { display: none; }
+body[data-online-status] #cardInspector #inspectorContent :is(.online-inspector-entry, .online-zone-card) > .card:not(.monster) .stats { display: none; }
 body[data-online-status] #cardInspector .online-inspector-effect { flex: initial; min-height: 0; }
 body[data-online-status] #cardInspector .online-inspector-meta dd { min-width: 0; overflow-wrap: anywhere; }
 body[data-online-status] #cardInspector .online-inspector-hint { margin: 0; }
@@ -724,8 +723,7 @@ body[data-online-status] #cardInspector[data-grave-choice="true"] .online-inspec
 body[data-online-status] #cardInspector .online-inspector-heading > span { font-size: 10px; }
 body[data-online-status] #cardInspector #inspectorTitle { font-size: clamp(18px, 3vw, 24px); }
 body[data-online-status] #cardInspector #inspectorContext { margin: 4px 0 0; padding-left: 8px; border-left: 2px solid #73e2d5; color: #b0eadd; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
-body[data-online-status] #cardInspector .online-grave-actions { gap: 8px; padding-top: 12px; border-color: var(--online-dialog-line); background: transparent; }
-body[data-online-status] #cardInspector .online-grave-detail { min-height: 44px; border-radius: 8px; font-size: 11px; }
+body[data-online-status] #cardInspector .online-grave-actions { --online-dialog-footer-padding: 12px 0 0; }
 body[data-online-status] #onlineResult { max-height: calc(100dvh - 24px); }
 body[data-online-status] #onlineResult .online-result-panel { grid-template-rows: minmax(0, 1fr) auto; max-height: calc(100dvh - 26px); padding: 0; overflow: hidden; }
 body[data-online-status] #onlineResult .online-result-content { display: grid; justify-items: center; width: 100%; min-height: 0; padding: var(--online-dialog-space); overflow-y: auto; }
@@ -756,6 +754,62 @@ body[data-online-status] #recoveryBrief #recoveryReplay:disabled { border-color:
 }
 
 @media (orientation: landscape) and (max-height: 400px) and (max-width: 1040px) {
+  body[data-online-status] #onlineResult .online-result-content {
+    grid-template-columns: minmax(0, 156px) minmax(0, 1fr);
+    align-content: start;
+    gap: 6px 10px;
+    padding-block: 8px;
+    overscroll-behavior: contain;
+  }
+  body[data-online-status] #onlineResult :is(h2, #resultSummary, .online-result-score) { grid-column: 1 / -1; }
+  body[data-online-status] #onlineResult .online-result-kicker { display: none; }
+  body[data-online-status] #onlineResult h2 { order: -2; margin: 0; font-size: 24px; }
+  body[data-online-status] #onlineResult .online-result-score { order: -1; gap: 8px; }
+  body[data-online-status] #onlineResult .online-result-score article {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 2px 8px;
+    padding: 6px 8px;
+    text-align: left;
+  }
+  body[data-online-status] #onlineResult .online-result-score b {
+    grid-area: 1 / 2 / span 2;
+    font-size: 16px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  body[data-online-status] #onlineResult #resultSummary { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+  body[data-online-status] #onlineResult .online-series-score {
+    display: flex;
+    flex-wrap: wrap;
+    align-self: center;
+    justify-content: center;
+    gap: 2px 6px;
+    width: 100%;
+    margin: 0;
+    padding: 4px 6px;
+    border-radius: 8px;
+  }
+  body[data-online-status] #onlineResult .online-series-score strong { font-size: 14px; }
+  body[data-online-status] #onlineResult .online-rematch-status {
+    align-self: center;
+    justify-self: start;
+    min-height: 0;
+    margin: 0;
+    line-height: 1.4;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  body[data-online-status] #onlineResult footer { padding-block: 8px; }
+  body[data-online-status] #onlineResponse :is(.online-response-scroll, footer) { padding-block: 8px; }
+  body[data-online-status] #onlineResponse header { margin-bottom: 8px; }
+  body[data-online-status] #onlineResponse h2 { margin-block: 4px; }
+  body[data-online-status] #onlineResponse header > p { margin-top: 4px; }
+  body[data-online-status] #onlineResponse .online-response-battle { margin-block: 8px; }
+  body[data-online-status] #onlineResponse .online-response-combatant { padding-block: 6px; }
+  body[data-online-status] #onlineResponse :is(.online-response-summary, #responseChain) { margin-block: 0 8px; }
+  body[data-online-status] #onlineResponse #responseChoices { margin-top: 8px; }
+  body[data-online-status] #cardInspector .online-grave-actions { --online-dialog-footer-padding: 8px 0 0; }
   body[data-online-status] #cardInspector[data-grave-choice="true"] #inspectorContent { gap: 6px; }
   body[data-online-status] #cardInspector[data-grave-choice="true"] .online-zone-summary {
     flex-direction: row;
@@ -791,7 +845,7 @@ body[data-online-status] #recoveryBrief #recoveryReplay:disabled { border-color:
   .online-grave-entry .online-zone-card-caption strong { font-size: 12px; }
   .online-grave-entry .online-zone-card-caption small { font-size: 10px; }
   .online-grave-entry .online-grave-reason { margin-top: 0; }
-  .online-grave-entry .online-grave-detail { align-self: center; padding: 0 6px; }
+  body[data-online-status] #cardInspector[data-grave-choice="true"] .online-grave-detail { align-self: center; padding: 0 6px; }
 }
 
 /* Guidance owns a flexible row so readable text cannot cover either support zone. */

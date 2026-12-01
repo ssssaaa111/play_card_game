@@ -98,7 +98,7 @@ const roomStore = new DuelRoomStore({ filePath: roomStorePath, createRoom: (opti
   disconnectGraceMs,
   turnTimeoutMs,
   ...(demoOpeningHands ? { createState: (config) => createOnlineDuelState({ ...config, openingHands: demoOpeningHands,
-    ...(effectChoiceDemo ? { openingGraves: { p1: ["gale-mage", "iron-guardian", "war-chant"] } } : {})
+    ...(effectChoiceDemo ? { openingGraves: { p1: ["gale-mage", "iron-guardian", "war-chant", "chain-nullifier", "mirror-snare"] } } : {})
   }) } : {}),
   ...(graveReturnTrial ? { createState: graveReturnTrial.createGraveReturnTrialState } : {}),
   ...(openingPressureState ? { createState: openingPressureState } : {})
