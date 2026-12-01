@@ -3937,12 +3937,23 @@ button.chain-stack-card:focus-visible {
 
 .chain-resolution-order {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 3px;
   padding: 8px 4px 1px;
   font-size: 11px;
   font-weight: 900;
+}
+
+.chain-resolution-part {
+  display: inline-flex;
+  align-items: center;
+  gap: inherit;
+}
+
+.chain-resolution-label {
+  white-space: nowrap;
 }
 
 .chain-resolution-label,
@@ -3962,6 +3973,10 @@ button.chain-stack-card:focus-visible {
   border-color: rgba(246, 189, 96, 0.5);
   color: var(--gold);
   background: rgba(246, 189, 96, 0.1);
+}
+
+@media (max-width: 420px) {
+  .chain-resolution-order { justify-content: flex-start; }
 }
 
 .chain-choices {

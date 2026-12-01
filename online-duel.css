@@ -562,7 +562,7 @@ body[data-online-chain-playback="true"] { overflow: hidden; }
 .online-chain-resolution-frame > header > span,
 .online-chain-resolution-result > span { color: #ff9ac5; font-size: 10px; font-weight: 900; letter-spacing: .22em; }
 .online-chain-resolution-frame h2 { margin: 6px 0 4px; color: #fff0f7; font-size: clamp(25px, 5vw, 42px); line-height: 1; text-shadow: 0 0 28px rgba(255,72,147,.4); }
-.online-chain-resolution-frame header p { margin: 5px 0 18px; color: #cbbbd4; font-size: 12px; }
+.online-chain-resolution-frame header p { margin: 5px 0 18px; color: #cbbbd4; font-size: 12px; text-wrap: balance; }
 .online-chain-resolution-track { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 12px; }
 .online-chain-resolution-link {
   position: relative;
@@ -613,6 +613,18 @@ body[data-online-chain-playback="true"] { overflow: hidden; }
   .online-chain-resolution-card { width: 46px; height: 64px; }
   .online-chain-resolution-card-face.card { width: 46px; height: 64px; }
   .online-chain-resolution-card-face .art { min-height: 39px; }
+}
+@media (max-width: 420px) {
+  .online-chain-resolution-stage { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+  .online-chain-resolution-frame { width: 100%; max-height: 100%; padding: 12px; overscroll-behavior: contain; scrollbar-color: #576b7c #171222; }
+  .online-chain-resolution-frame header p { margin-bottom: 12px; }
+  .online-chain-resolution-track { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .online-chain-resolution-link { grid-template-columns: 32px 40px minmax(0, 1fr); gap: 8px; padding: 5px 8px; }
+  .online-chain-resolution-link > b { min-width: 0; }
+  .online-chain-resolution-card,
+  .online-chain-resolution-card-face.card { width: 40px; height: 40px; }
+  .online-chain-resolution-card-face .art { min-height: 24px; }
+  .online-chain-resolution-result { margin-top: 12px; padding-top: 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .online-recovery-brief, .online-chain-resolution-stage, .online-chain-resolution-link, .online-chain-resolution-result { animation-duration: .01ms; animation-delay: 0ms; }

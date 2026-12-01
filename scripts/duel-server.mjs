@@ -55,6 +55,7 @@ const summonResponseDemo = process.argv.includes("--scenario=summon-response");
 const chainResponseDemo = process.argv.includes("--scenario=chain-response");
 const attackChainResponseDemo = process.argv.includes("--scenario=attack-chain-response");
 const multiChainResponseDemo = process.argv.includes("--scenario=multi-chain-response");
+const longChainResponseDemo = process.argv.includes("--scenario=long-chain-response");
 const graveReturnLimitDemo = process.argv.includes("--scenario=grave-return-limit");
 const openingDrawOneDemo = process.argv.includes("--scenario=opening-damage-draw-one");
 const openingRuneOnceDemo = process.argv.includes("--scenario=opening-damage-rune-once");
@@ -62,7 +63,7 @@ const openingRune400Demo = process.argv.includes("--scenario=opening-damage-rune
 const openingDamageDemo = openingDrawOneDemo || openingRune400Demo || openingRuneOnceDemo || process.argv.includes("--scenario=opening-damage");
 const openingCase = process.argv.find(arg => arg.startsWith("--opening-case="))?.slice("--opening-case=".length);
 if (openingCase !== undefined && !openingDamageDemo) throw new Error("--opening-case requires an opening damage scenario");
-if ((responseDemo || handFeedbackDemo || effectChoiceDemo || tributeChoiceDemo || summonResponseDemo || chainResponseDemo || attackChainResponseDemo || multiChainResponseDemo || graveReturnLimitDemo || openingDamageDemo) && !["127.0.0.1", "localhost", "::1"].includes(host)) throw new Error("QA scenarios require a loopback host");
+if ((responseDemo || handFeedbackDemo || effectChoiceDemo || tributeChoiceDemo || summonResponseDemo || chainResponseDemo || attackChainResponseDemo || multiChainResponseDemo || longChainResponseDemo || graveReturnLimitDemo || openingDamageDemo) && !["127.0.0.1", "localhost", "::1"].includes(host)) throw new Error("QA scenarios require a loopback host");
 const graveReturnTrial = graveReturnLimitDemo ? await import("./fixtures/online-grave-return-trial.mjs") : null;
 const openingPressureTrial = openingDamageDemo ? await import("./fixtures/online-opening-pressure.mjs") : null;
 const openingPressureState = openingPressureTrial?.createOpeningDamageScenario({
@@ -80,6 +81,9 @@ const demoOpeningHands = tributeChoiceDemo ? {
 } : multiChainResponseDemo ? {
   p1: ["chain-nullifier", "chain-nullifier", "solar-knight", "iron-guardian", "void-hound"],
   p2: ["mirror-snare", "chain-nullifier", "iron-guardian", "solar-knight", "void-hound"]
+} : longChainResponseDemo ? {
+  p1: ["chain-nullifier", "chain-nullifier", "chain-nullifier", "solar-knight", "iron-guardian"],
+  p2: ["mirror-snare", "chain-nullifier", "chain-nullifier", "chain-nullifier", "iron-guardian"]
 } : attackChainResponseDemo ? {
   p1: ["chain-nullifier", "solar-knight", "iron-guardian", "void-hound", "gale-mage"],
   p2: ["mirror-snare", "iron-guardian", "solar-knight", "void-hound", "gale-mage"]

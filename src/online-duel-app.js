@@ -9,7 +9,7 @@ import { createAudioController, createAudioSettings } from "./audio.js";
 import { createAnimationController } from "./animation.js";
 import { buildLifeDisplay } from "./life-display.js";
 import { createPhaseStageController, phaseStageCue } from "./phase-stage.js";
-import { renderTrapResponsePanel, buildTrapResponseView } from "./trap-response-renderer.js?v=20261117-response-takeover-1";
+import { renderTrapResponsePanel, buildTrapResponseView } from "./trap-response-renderer.js?v=20261202-chain-order-1";
 import { selectTrapResponse } from "./response-state.js";
 import { trapActivationText, trapResponsePreviewText } from "./traps.js?v=20261118-response-summary-1";
 import { reconcileHandOrder, shiftHandCard, insertHandCard, sortHandCardsByType } from "./hand-order.js";

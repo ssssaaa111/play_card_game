@@ -23,6 +23,7 @@ function parseArgs(argv) {
     effectChoices: false,
     tributeChoices: false,
     chainRhythm: false,
+    longChain: false,
     responseLoss: "",
     pendingFeedback: false,
     selectionExpiry: false,
@@ -37,6 +38,7 @@ function parseArgs(argv) {
     else if (argv[index] === "--effect-choices") result.effectChoices = true;
     else if (argv[index] === "--tribute-choices") result.tributeChoices = true;
     else if (argv[index] === "--chain-rhythm") result.chainRhythm = true;
+    else if (argv[index] === "--long-chain") result.longChain = true;
     else if (argv[index] === "--response-ack-loss") result.responseLoss = "ack";
     else if (argv[index] === "--response-request-loss") result.responseLoss = "request";
     else if (argv[index] === "--response-request-timeout") result.responseLoss = "timeout";
@@ -1358,6 +1360,141 @@ async function checkChainPlaybackControls(cdp, page, busy) {
   return controls;
 }
 
+async function checkLongChainOrder(cdp, page, width, height, timeoutMs) {
+  await page.cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await waitForPage(cdp, page, `innerWidth === ${width} && innerHeight === ${height}`, 'long chain viewport', timeoutMs);
+  const footer = await checkResponseDecisionLayout(cdp, page);
+  const layout = await evaluate(cdp, page, `(() => {
+    const order = document.querySelector('#responseChain .chain-resolution-order');
+    const pane = order.closest('.online-response-scroll');
+    order.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    const items = [...order.querySelectorAll('.chain-resolution-step, .chain-resolution-arrow')];
+    const bounds = pane.getBoundingClientRect();
+    const boxes = items.map(item => item.getBoundingClientRect());
+    const middle = box => (box.top + box.bottom) / 2;
+    return {
+      width: innerWidth, height: innerHeight,
+      order: items.map(item => item.textContent.trim()).join(' '),
+      pending: order.querySelector('.chain-resolution-step.pending')?.textContent,
+      rows: new Set(boxes.filter((_, index) => index % 2 === 0).map(box => Math.round(middle(box)))).size,
+      arrowsWithNextLink: boxes.every((box, index) => index % 2 === 0 ||
+        Math.abs(middle(box) - middle(boxes[index + 1])) <= 1 && box.right <= boxes[index + 1].left),
+      allVisible: [order.getBoundingClientRect(), ...boxes].every(box => box.width > 0 && box.height > 0
+        && box.left >= bounds.left - 1 && box.right <= bounds.left + pane.clientWidth + 1
+        && box.top >= bounds.top - 1 && box.bottom <= bounds.bottom + 1),
+      horizontalOverflow: pane.scrollWidth - pane.clientWidth
+    };
+  })()`);
+  assert.equal(layout.order, 'CL7 → CL6 → CL5 → CL4 → CL3 → CL2 → CL1');
+  assert.equal(layout.pending, 'CL7');
+  assert.ok(layout.allVisible && layout.arrowsWithNextLink && layout.horizontalOverflow <= 1
+    && (width === 320 ? layout.rows > 1 : layout.rows === 1), `Long response order does not fit ${width}x${height}: ${JSON.stringify(layout)}`);
+  const scrolled = await checkResponseDecisionLayout(cdp, page);
+  assert.equal(scrolled.footerTop, footer.footerTop, 'Scrolling to the long order moved the response footer');
+  return { ...layout, footer: scrolled };
+}
+
+async function exerciseLongChain(firstPage, secondPage, spectatorPage, options, roomCode) {
+  const play = async (page, id) => {
+    const card = `#hand .card[data-card-id="${id}"]`;
+    const count = await waitForPage(cdp, page, `document.querySelectorAll(${JSON.stringify(card)}).length`, `hand contains ${id}`, options.timeoutMs);
+    await doubleClick(cdp, page, `${card}.action-ready`);
+    await waitForPage(cdp, page, `document.querySelectorAll(${JSON.stringify(card)}).length === ${count - 1}`, `played ${id}`, options.timeoutMs);
+  };
+  for (const id of ['chain-nullifier', 'chain-nullifier', 'chain-nullifier', 'solar-knight']) await play(firstPage, id);
+  await endTurn(cdp, firstPage, options.timeoutMs);
+  await waitForPage(cdp, secondPage, textMatchExpression('#turnLabel', '你的回合'), 'defender sets the four traps', options.timeoutMs);
+  for (const id of ['mirror-snare', 'chain-nullifier', 'chain-nullifier', 'chain-nullifier']) await play(secondPage, id);
+  await endTurn(cdp, secondPage, options.timeoutMs);
+  await waitForPage(cdp, firstPage, visibleExpression('#playerField .slot[data-attack-state="ready"]'), 'knight can attack', options.timeoutMs);
+  await doubleClick(cdp, firstPage, '#playerField .slot[data-attack-state="ready"]');
+
+  const responseLayouts = [];
+  for (let link = 1; link <= 7; link += 1) {
+    const page = link % 2 ? secondPage : firstPage;
+    await waitForPage(cdp, page, link === 1 ? visibleExpression('#onlineResponse[open]')
+      : textMatchExpression('#onlineResponse[open] #responseTitle', `CL${link}`), `CL${link} opens on the expected seat`, options.timeoutMs);
+    if (await evaluate(cdp, page, `document.querySelector('#responseActivate').disabled`)) {
+      await click(cdp, page, '#responseChoices button:not(:disabled)');
+    }
+    if (link === 7) {
+      for (const [width, height] of [[844, 390], [320, 568]]) {
+        responseLayouts.push(await checkLongChainOrder(cdp, page, width, height, options.timeoutMs));
+        const image = await page.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+        await writeFile(path.join(options.artifactDir, `online-long-chain-response-${width}x${height}-${roomCode}.png`), Buffer.from(image.data, 'base64'));
+      }
+    }
+    await click(cdp, page, '#responseActivate');
+  }
+
+  const resolution = await Promise.all([firstPage, secondPage].map(async page => {
+    await waitForPage(cdp, page, textMatchExpression('#chainResolutionStage h2', '7 段'), 'live seven-link resolution appears on both seats', options.timeoutMs);
+    return evaluate(cdp, page, `(() => {
+      const stage = document.querySelector('#chainResolutionStage');
+      const frame = stage.querySelector('.online-chain-resolution-frame');
+      const track = stage.querySelector('.online-chain-resolution-track');
+      const order = stage.querySelector('header p');
+      const range = document.createRange();
+      range.selectNodeContents(order);
+      const boxes = [...range.getClientRects()];
+      const bounds = frame.getBoundingClientRect();
+      const trackBox = track.getBoundingClientRect();
+      const labels = [...track.querySelectorAll('.online-chain-resolution-link > div:last-child > :is(strong, em)')];
+      const singleLine = label => {
+        range.selectNodeContents(label);
+        return new Set([...range.getClientRects()].map(box => Math.round(box.top))).size === 1;
+      };
+      return {
+        width: innerWidth,
+        order: order.textContent,
+        orderLines: new Set(boxes.map(box => Math.round(box.top))).size,
+        orderVisible: boxes.every(box => box.left >= bounds.left && box.right <= bounds.right
+          && box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight),
+        frameInset: Math.min(bounds.left, innerWidth - bounds.right),
+        trackInsideFrame: trackBox.left >= bounds.left && trackBox.right <= bounds.right,
+        trackColumns: getComputedStyle(track).gridTemplateColumns.split(' ').length,
+        readableLabels: labels.length === 14 && labels.every(label => label.clientWidth > 0
+          && label.scrollWidth <= label.clientWidth + 1 && singleLine(label)),
+        horizontalOverflow: frame.scrollWidth - frame.clientWidth,
+        links: [...stage.querySelectorAll('.online-chain-resolution-link')].map(link => [Number(link.dataset.chainIndex), link.dataset.status]),
+        summary: stage.querySelector('footer strong').textContent
+      };
+    })()`);
+  }));
+  for (const result of resolution) {
+    assert.equal(result.order, '结算顺序：CL7 → CL6 → CL5 → CL4 → CL3 → CL2 → CL1');
+    assert.deepEqual(result.links, [7, 6, 5, 4, 3, 2, 1].map(link => [link, link % 2 ? 'resolved' : 'negated']));
+    assert.equal(result.summary, 'CL7、CL5、CL3、CL1 生效 · CL6、CL4、CL2 被无效');
+    assert.ok(result.orderVisible && result.orderLines > 0 && result.horizontalOverflow <= 1, `Live resolution order overflows: ${JSON.stringify(result)}`);
+  }
+  const narrowResolution = resolution[1];
+  assert.ok(narrowResolution.width === 320 && narrowResolution.frameInset >= 10 && narrowResolution.trackInsideFrame
+    && narrowResolution.trackColumns === 1 && narrowResolution.readableLabels,
+    `Narrow playback cards or labels do not fit: ${JSON.stringify(narrowResolution)}`);
+  const image = await secondPage.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+  await writeFile(path.join(options.artifactDir, `online-long-chain-resolution-320x568-${roomCode}.png`), Buffer.from(image.data, 'base64'));
+  const playbackScroll = await wheelToScrollEdge(cdp, secondPage, '.online-chain-resolution-frame', 'end', options.timeoutMs);
+
+  await Promise.all([[firstPage, '#playerField'], [secondPage, '#aiField']].map(([page, field]) =>
+    waitForPage(cdp, page, `(() => {
+      return document.querySelector('#chainResolutionStage').hidden && !document.querySelector('#onlineResponse').open
+        && !document.querySelector('${field} .slot[data-card-uid]')
+        && ['#playerGraveCount', '#rivalGraveCount'].every(selector => document.querySelector(selector).textContent === '4')
+        && ['#playerPanel', '#aiPanel'].every(selector => document.querySelector(selector).textContent.includes('4000 / 4000'));
+    })()`, 'mirror trap destroys the knight and both players keep their LP', options.timeoutMs)));
+  const spectator = await waitForPage(cdp, spectatorPage, `(() => {
+    const players = [...document.querySelectorAll('.watch-player')];
+    const publicGraves = players.map(player => player.querySelector('details summary').textContent);
+    const lp = players.map(player => player.querySelector('.watch-lp').textContent);
+    return players.length === 2 && publicGraves.every(count => count.includes('公开墓地 4 张'))
+      && lp.every(value => value === '4000 LP') && document.querySelector('#watchChain').textContent === '暂无未结算连锁'
+      ? { publicGraves, lp } : null;
+  })()`, 'spectator sees the same graves and LP after seven links', options.timeoutMs);
+  const reportPath = path.join(options.artifactDir, `online-long-chain-${roomCode}.json`);
+  await writeFile(reportPath, `${JSON.stringify({ roomCode, responseLayouts, resolution, playbackScroll, spectator }, null, 2)}\n`);
+  console.log(`online-long-chain-smoke passed (${roomCode}, seven links, responsive order, canceled attack, spectator)`);
+}
+
 async function exerciseChainRhythm(firstPage, secondPage, spectatorPage, options, roomCode) {
   const settle = page => waitForPage(cdp, page, `document.querySelector('#actionStage').hidden && document.querySelector('#chainResolutionStage').hidden && document.querySelector('#phaseStage').hidden`, 'chain rhythm presentations completed', options.timeoutMs);
   const play = async (page, id) => {
@@ -2067,8 +2204,8 @@ try {
   await click(cdp, firstPage, "#readyButton");
   await click(cdp, secondPage, "#readyButton");
   await Promise.all([
-    waitForPage(cdp, firstPage, textMatchExpression("#hand .card", options.chainRhythm ? "断链裁决" : options.tributeChoices ? "坠星巨卫" : options.effectChoices ? "余烁归轨" : "双重召唤"), "1P fixed opening", options.timeoutMs),
-    waitForPage(cdp, secondPage, textMatchExpression("#hand .card", options.chainRhythm ? "镜光反制" : "弱化力场"), "2P fixed opening", options.timeoutMs),
+    waitForPage(cdp, firstPage, textMatchExpression("#hand .card", options.chainRhythm || options.longChain ? "断链裁决" : options.tributeChoices ? "坠星巨卫" : options.effectChoices ? "余烁归轨" : "双重召唤"), "1P fixed opening", options.timeoutMs),
+    waitForPage(cdp, secondPage, textMatchExpression("#hand .card", options.chainRhythm || options.longChain ? "镜光反制" : "弱化力场"), "2P fixed opening", options.timeoutMs),
     waitForPage(cdp, spectatorPage, `(() => {
       const board = document.querySelector("#watchPlayers");
       return document.querySelectorAll("#watchPlayers .watch-player").length === 2
@@ -2083,6 +2220,8 @@ try {
     if (options.responseLoss === 'ack') await exercisePendingRecovery(firstPage, secondPage, options, roomCode);
   } else if (options.chainRhythm) {
     await exerciseChainRhythm(firstPage, secondPage, spectatorPage, options, roomCode);
+  } else if (options.longChain) {
+    await exerciseLongChain(firstPage, secondPage, spectatorPage, options, roomCode);
   } else if (options.tributeChoices) {
     await exerciseTributeChoices(firstPage, secondPage, spectatorPage, options, roomCode);
   } else if (options.effectChoices) {

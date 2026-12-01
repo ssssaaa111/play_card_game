@@ -216,7 +216,7 @@ import {
   syncSetupControlValues
 } from './setup-renderer.js';
 import { renderCombatHud } from './hud-renderer.js';
-import { clearTrapResponsePanel, renderTrapResponsePanel } from './trap-response-renderer.js';
+import { clearTrapResponsePanel, renderTrapResponsePanel } from './trap-response-renderer.js?v=20261202-chain-order-1';
 import {
   ACTION_WINDOWS,
   PHASES,

@@ -219,16 +219,19 @@ function renderChainStack({
   label.textContent = "结算顺序：";
   order.appendChild(label);
   entries.slice().reverse().forEach((entry, index) => {
-    const step = document.createElement("span");
-    step.className = `chain-resolution-step ${entry.pending ? "pending" : ""}`;
-    step.textContent = `CL${entry.chainIndex}`;
-    order.appendChild(step);
-    if (index < entries.length - 1) {
+    const part = document.createElement("span");
+    part.className = "chain-resolution-part";
+    if (index > 0) {
       const arrow = document.createElement("span");
       arrow.className = "chain-resolution-arrow";
       arrow.textContent = " → ";
-      order.appendChild(arrow);
+      part.appendChild(arrow);
     }
+    const step = document.createElement("span");
+    step.className = `chain-resolution-step ${entry.pending ? "pending" : ""}`;
+    step.textContent = `CL${entry.chainIndex}`;
+    part.appendChild(step);
+    order.appendChild(part);
   });
   order.setAttribute("aria-label", `结算顺序：${resolutionOrder}`);
   root.appendChild(order);
