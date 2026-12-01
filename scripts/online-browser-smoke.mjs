@@ -745,10 +745,50 @@ async function checkChoiceControls(cdp, page, timeoutMs) {
   })()`, 'consistent reachable confirmation and cancellation controls', timeoutMs);
 }
 
+async function checkCompactResultSummary(cdp, page) {
+  const summary = await evaluate(cdp, page, `(() => {
+    const content = document.querySelector('.online-result-content');
+    const title = document.querySelector('#resultTitle');
+    const score = document.querySelector('.online-result-score');
+    const description = document.querySelector('#resultSummary');
+    const rematch = document.querySelector('#resultRematch');
+    const status = document.querySelector('#resultRematchStatus');
+    const names = [...score.querySelectorAll('strong')];
+    const totals = [...score.querySelectorAll('b')];
+    const clip = content.getBoundingClientRect();
+    const action = rematch.getBoundingClientRect();
+    const fits = (box, bounds) => box.top >= bounds.top - 1 && box.bottom <= bounds.bottom + 1
+      && box.left >= bounds.left - 1 && box.right <= bounds.right + 1;
+    return {
+      width: innerWidth, height: innerHeight, scrollTop: content.scrollTop,
+      scrollRange: content.scrollHeight - content.clientHeight,
+      title: title.textContent, finalLp: totals.map(total => total.textContent),
+      names: names.map(name => ({ text: name.textContent,
+        ellipsis: getComputedStyle(name).textOverflow === 'ellipsis' && name.scrollWidth > name.clientWidth })),
+      rematch: { label: rematch.textContent, disabled: rematch.disabled, status: status.textContent },
+      titleAndScoreVisible: fits(title.getBoundingClientRect(), clip) && fits(score.getBoundingClientRect(), clip),
+      scoreBeforeDescription: score.getBoundingClientRect().bottom <= description.getBoundingClientRect().top,
+      rematchStatusVisible: fits(status.getBoundingClientRect(), clip) && status.scrollWidth <= status.clientWidth,
+      finalLpFits: totals.every(total => {
+        const box = total.getBoundingClientRect();
+        const name = total.parentElement.querySelector('strong').getBoundingClientRect();
+        return box.width > 0 && name.right <= box.left && total.scrollWidth <= total.clientWidth + 1
+          && fits(box, total.parentElement.getBoundingClientRect());
+      }),
+      rematchVisible: action.height >= 44 && action.top >= clip.bottom - 1 && action.bottom <= innerHeight
+        && rematch.contains(document.elementFromPoint(action.x + action.width / 2, action.y + action.height / 2))
+    };
+  })()`);
+  assert.ok(summary.scrollTop === 0 && summary.scrollRange === 0 && summary.titleAndScoreVisible && summary.scoreBeforeDescription
+    && summary.finalLpFits && summary.rematchVisible && summary.rematchStatusVisible,
+  `Result summary requires scrolling or clips at ${summary.width}x${summary.height}: ${JSON.stringify(summary)}`);
+  return summary;
+}
+
 async function checkDialogLayouts(cdp, page, selector, options, roomCode) {
   const layouts = [];
   const sizes = selector === '#onlineResult'
-    ? [[1440, 900], [3840, 2160], [390, 844], [320, 568], [844, 390], [568, 320]]
+    ? [[1440, 900], [3840, 2160], [390, 844], [320, 568], [844, 390], [568, 320], [480, 320]]
     : [[1440, 900], [390, 844], [320, 720], [844, 390]];
   for (const [width, height] of sizes) {
     await page.cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
@@ -789,6 +829,7 @@ async function checkDialogLayouts(cdp, page, selector, options, roomCode) {
       assert.ok(actions.primaryFirst && actions.sameRows && actions.separated && actions.primaryWidth && actions.fit && actions.quietSecondary
         && actions.gaps.every(gap => Math.abs(gap - 8) <= 1), `Result actions lost their hierarchy at ${width}x${height}: ${JSON.stringify(actions)}`);
       layouts.at(-1).actions = actions;
+      if (width > height && height <= 400) layouts.at(-1).summary = await checkCompactResultSummary(cdp, page);
     }
     if (width === 844 || selector === '#onlineResult' && (width === 390 || height === 320)) {
       const image = await page.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
@@ -1387,8 +1428,8 @@ async function exerciseChainRhythm(firstPage, secondPage, spectatorPage, options
   playbackControls.replayResumed = await checkChainPlaybackControls(cdp, firstPage, false);
   assert.equal(await evaluate(cdp, firstPage, `window.__onlineRhythmHistory.slice(${beforeReplay}).some(beat => beat.damage || beat.action || beat.hintKind === 'battle-result')`), false, 'Manual replay must not repeat a hit, damage or old receipt');
   const compactViews = [
-    { page: firstPage, width: 568, panel: '#aiPanel', title: '决斗胜利', resultLp: '#resultRivalLp' },
-    { page: secondPage, width: 480, panel: '#playerPanel', title: '决斗败北', resultLp: '#resultSelfLp' }
+    { page: firstPage, width: 568, panel: '#aiPanel', title: '决斗胜利', resultLp: '#resultRivalLp', self: FIRST_PLAYER, rival: SECOND_PLAYER },
+    { page: secondPage, width: 480, panel: '#playerPanel', title: '决斗败北', resultLp: '#resultSelfLp', self: SECOND_PLAYER, rival: FIRST_PLAYER }
   ];
   await Promise.all(compactViews.map(({ page, width }) => page.cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 320, deviceScaleFactor: 1, mobile: false })));
   const compactHits = [];
@@ -1422,7 +1463,7 @@ async function exerciseChainRhythm(firstPage, secondPage, spectatorPage, options
   }
   const [compactLifeImpact, compactLethalImpact] = compactHits;
   await waitForPage(cdp, spectatorPage, textMatchExpression('#watchPhase', `${FIRST_PLAYER.name}获胜`), 'spectator sees the same winner', options.timeoutMs);
-  const compactFinalResults = await Promise.all(compactViews.map(async ({ page, width, title, resultLp }) => {
+  const compactFinalResults = await Promise.all(compactViews.map(async ({ page, width, title, resultLp, self, rival }) => {
     await waitForPage(cdp, page, visibleExpression('#onlineResult[open]'), 'lethal hit finishes before result', options.timeoutMs);
     const result = await evaluate(cdp, page, `({
       title: document.querySelector('#resultTitle').textContent,
@@ -1430,10 +1471,13 @@ async function exerciseChainRhythm(firstPage, secondPage, spectatorPage, options
       focus: document.activeElement.id
     })`);
     assert.deepEqual(result, { title, lp: '0 LP', focus: 'resultRematch' });
+    const summary = await checkCompactResultSummary(cdp, page);
+    assert.deepEqual(summary.finalLp, page === firstPage ? ['4000 LP', '0 LP'] : ['0 LP', '4000 LP']);
+    assert.deepEqual(summary.names.map(name => name.text), [self.name, rival.name]);
+    assert.ok(summary.names.some(name => name.ellipsis), `Long result names did not exercise truncation at ${width}x320`);
     const screenshotPath = path.join(options.artifactDir, `online-compact-result-${width}-${roomCode}.png`);
     await writeFile(screenshotPath, Buffer.from((await page.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })).data, 'base64'));
-    await page.cdp.send('Emulation.clearDeviceMetricsOverride');
-    return { width, ...result, screenshotPath };
+    return { width, ...result, summary, screenshotPath };
   }));
   const histories = await Promise.all([firstPage, secondPage].map(page => evaluate(cdp, page, `window.__onlineRhythmHistory.map(({ key, ...beat }) => beat)`)));
   for (const history of histories) {
@@ -1446,9 +1490,25 @@ async function exerciseChainRhythm(firstPage, secondPage, spectatorPage, options
     assert.ok(history.filter(beat => beat.hintTone === 'victory' || beat.hintTone === 'defeat').every(beat => !beat.chain && !beat.action && !beat.damage), 'Victory hint reveals the lethal result early');
     assert.ok(history.filter(beat => beat.result).every(beat => !beat.chain && !beat.action && !beat.epic && !beat.damage), 'Result covers the lethal hit');
   }
-  await click(cdp, firstPage, '#resultRematch');
-  await waitForPage(cdp, secondPage, textMatchExpression('#resultRematch', '接受再战'), 'timeout rematch invitation', options.timeoutMs);
   await click(cdp, secondPage, '#resultRematch');
+  await Promise.all([
+    waitForPage(cdp, secondPage, `document.querySelector('#resultRematchStatus').dataset.state === 'waiting'`, 'compact rematch waiting state', options.timeoutMs),
+    waitForPage(cdp, firstPage, textMatchExpression('#resultRematch', '接受再战'), 'compact rematch invitation', options.timeoutMs)
+  ]);
+  const compactRematch = await Promise.all(compactViews.map(async ({ page, width, rival }) => {
+    const summary = await checkCompactResultSummary(cdp, page);
+    const waiting = page === secondPage;
+    assert.deepEqual(summary.rematch, {
+      label: waiting ? '等待对手…' : '接受再战',
+      disabled: waiting,
+      status: waiting ? `你已接受再战，等待${rival.name}确认。` : `${rival.name}已发起再战，确认后立即开始第 2 局。`
+    });
+    const screenshotPath = path.join(options.artifactDir, `online-compact-rematch-${width}-${roomCode}.png`);
+    await writeFile(screenshotPath, Buffer.from((await page.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })).data, 'base64'));
+    return { width, summary, screenshotPath };
+  }));
+  await click(cdp, firstPage, '#resultRematch');
+  await Promise.all(compactViews.map(({ page }) => page.cdp.send('Emulation.clearDeviceMetricsOverride')));
   await waitForPage(cdp, secondPage, textMatchExpression('#turnLabel', '你的回合'), 'timeout rematch defender setup', options.timeoutMs);
   await play(secondPage, 'mirror-snare');
   await endTurn(cdp, secondPage, options.timeoutMs);
@@ -1477,7 +1537,7 @@ async function exerciseChainRhythm(firstPage, secondPage, spectatorPage, options
   })`);
   assert.ok(Object.values(detailTimeout).every(Boolean), `Expired chain card inspector did not return to the settled duel: ${JSON.stringify(detailTimeout)}`);
   assert.match(await evaluate(cdp, secondPage, `document.querySelector('#playerPanel').textContent`), /4000 \/ 4000/);
-  await writeFile(path.join(options.artifactDir, `online-chain-rhythm-${roomCode}.json`), `${JSON.stringify({ roomCode, histories, playbackControls, responseDecisions, compactLifeImpact, compactLethalImpact, compactFinalResults, detailTimeout, responseDecisionLabels: true, rapidCommands: true, spectatorSynced: true, replayDidNotRepeatDamage: true, lethalResultWaited: true }, null, 2)}\n`);
+  await writeFile(path.join(options.artifactDir, `online-chain-rhythm-${roomCode}.json`), `${JSON.stringify({ roomCode, histories, playbackControls, responseDecisions, compactLifeImpact, compactLethalImpact, compactFinalResults, compactRematch, detailTimeout, responseDecisionLabels: true, rapidCommands: true, spectatorSynced: true, replayDidNotRepeatDamage: true, lethalResultWaited: true }, null, 2)}\n`);
   console.log(`online-chain-rhythm-smoke passed (${roomCode}, four links, response priority, detail timeout, damage, replay, lethal result, spectator)`);
 }
 

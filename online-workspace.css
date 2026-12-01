@@ -756,6 +756,53 @@ body[data-online-status] #recoveryBrief #recoveryReplay:disabled { border-color:
 }
 
 @media (orientation: landscape) and (max-height: 400px) and (max-width: 1040px) {
+  body[data-online-status] #onlineResult .online-result-content {
+    grid-template-columns: minmax(0, 156px) minmax(0, 1fr);
+    align-content: start;
+    gap: 6px 10px;
+    padding-block: 8px;
+    overscroll-behavior: contain;
+  }
+  body[data-online-status] #onlineResult :is(h2, #resultSummary, .online-result-score) { grid-column: 1 / -1; }
+  body[data-online-status] #onlineResult .online-result-kicker { display: none; }
+  body[data-online-status] #onlineResult h2 { order: -2; margin: 0; font-size: 24px; }
+  body[data-online-status] #onlineResult .online-result-score { order: -1; gap: 8px; }
+  body[data-online-status] #onlineResult .online-result-score article {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 2px 8px;
+    padding: 6px 8px;
+    text-align: left;
+  }
+  body[data-online-status] #onlineResult .online-result-score b {
+    grid-area: 1 / 2 / span 2;
+    font-size: 16px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  body[data-online-status] #onlineResult #resultSummary { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+  body[data-online-status] #onlineResult .online-series-score {
+    display: flex;
+    flex-wrap: wrap;
+    align-self: center;
+    justify-content: center;
+    gap: 2px 6px;
+    width: 100%;
+    margin: 0;
+    padding: 4px 6px;
+    border-radius: 8px;
+  }
+  body[data-online-status] #onlineResult .online-series-score strong { font-size: 14px; }
+  body[data-online-status] #onlineResult .online-rematch-status {
+    align-self: center;
+    justify-self: start;
+    min-height: 0;
+    margin: 0;
+    line-height: 1.4;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  body[data-online-status] #onlineResult footer { padding-block: 8px; }
   body[data-online-status] #cardInspector[data-grave-choice="true"] #inspectorContent { gap: 6px; }
   body[data-online-status] #cardInspector[data-grave-choice="true"] .online-zone-summary {
     flex-direction: row;
