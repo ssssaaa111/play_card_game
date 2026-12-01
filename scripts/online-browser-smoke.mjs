@@ -1474,6 +1474,31 @@ async function checkLongChainResolutionLayout(cdp, page, { width, height, column
   return { ...layout, playbackScroll, summaryVisible: true, outcome: visibleFooter.outcome };
 }
 
+async function readSpectatorChain(page, count, state, timeoutMs) {
+  const view = await waitForPage(cdp, page, `(() => {
+    const panel = document.querySelector('#watchChainPanel');
+    const rows = [...panel.querySelectorAll('.watch-chain-link')];
+    if (panel.hidden || rows.length !== ${count}) return null;
+    return {
+      order: document.querySelector('#watchChainOrder').textContent,
+      rows: rows.map(row => ({ index: Number(row.dataset.chainIndex), state: row.dataset.state,
+        card: row.querySelector('strong').textContent, status: row.querySelector('.watch-chain-state').textContent })),
+      covered: document.querySelectorAll('.watch-covered').length,
+      reply: document.querySelector('#watchPhase').textContent,
+      readOnly: !document.querySelector('#hand, #readyButton, #responseActivate, #endTurnButton'),
+      fits: document.documentElement.scrollWidth <= innerWidth,
+      outcome: document.querySelector('#watchChainOutcome').textContent
+    };
+  })()`, `spectator sees ${count} public chain links`, timeoutMs);
+  const links = Array.from({ length: count }, (_, index) => count - index);
+  assert.equal(view.order, `${state === 'pending' ? '如不再连锁' : '结算顺序'}：${links.map(index => `CL${index}`).join(' → ')}`);
+  assert.deepEqual(view.rows.map(({ index, state: rowState, card }) => [index, rowState, card]), links.map(index => [
+    index, state === 'pending' ? state : index % 2 ? 'resolved' : 'negated', index === 1 ? '镜光反制' : '断链裁决'
+  ]));
+  assert.ok(view.readOnly && view.fits);
+  return view;
+}
+
 async function exerciseLongChain(firstPage, secondPage, spectatorPage, options, roomCode) {
   const play = async (page, id) => {
     const card = `#hand .card[data-card-id="${id}"]`;
@@ -1490,10 +1515,41 @@ async function exerciseLongChain(firstPage, secondPage, spectatorPage, options, 
   await doubleClick(cdp, firstPage, '#playerField .slot[data-attack-state="ready"]');
 
   const responseLayouts = [];
+  const spectatorLifecycle = {};
+  let spectatorResumeUrl;
   for (let link = 1; link <= 7; link += 1) {
     const page = link % 2 ? secondPage : firstPage;
     await waitForPage(cdp, page, link === 1 ? visibleExpression('#onlineResponse[open]')
       : textMatchExpression('#onlineResponse[open] #responseTitle', `CL${link}`), `CL${link} opens on the expected seat`, options.timeoutMs);
+    if (link === 4) {
+      await spectatorPage.cdp.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 1, mobile: false });
+      await fill(cdp, spectatorPage, '#watchCode', roomCode);
+      await click(cdp, spectatorPage, '#watchJoinSubmit');
+      spectatorLifecycle.joined = await readSpectatorChain(spectatorPage, 3, 'pending', options.timeoutMs);
+      assert.equal(spectatorLifecycle.joined.covered, 4);
+      assert.match(spectatorLifecycle.joined.reply, /响应中/);
+      await waitForPage(cdp, firstPage, textMatchExpression('#onlineSpectatorCount', '观众 1'), 'mid-chain viewer count', options.timeoutMs);
+      spectatorResumeUrl = await waitForPage(cdp, spectatorPage,
+        `new URL(location.href).searchParams.get('room') === ${JSON.stringify(roomCode)} && location.href`,
+        'spectator room link records the joined room', options.timeoutMs);
+      await spectatorPage.cdp.send('Page.navigate', { url: 'about:blank' });
+      await waitForPage(cdp, firstPage, textMatchExpression('#onlineSpectatorCount', '观众 0'), 'only spectator leaves the connection', options.timeoutMs);
+      const timer = await evaluate(cdp, page, `document.querySelector('#responseCountdown').dataset.paused`);
+      assert.equal(timer, 'false', 'Observer disconnect must not pause the player response');
+    }
+    if (link === 6) {
+      await spectatorPage.cdp.send('Page.navigate', { url: spectatorResumeUrl });
+      await waitForPage(cdp, spectatorPage, visibleExpression('#watchBoard'), 'spectator automatically rejoins from the room link', options.timeoutMs);
+      await spectatorPage.cdp.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 1, mobile: false });
+      spectatorLifecycle.reconnected = await readSpectatorChain(spectatorPage, 5, 'pending', options.timeoutMs);
+      assert.equal(spectatorLifecycle.reconnected.covered, 2);
+      assert.match(spectatorLifecycle.reconnected.reply, /响应中/);
+      assert.equal(await evaluate(cdp, spectatorPage, visibleExpression('#watchStale')), false);
+      await waitForPage(cdp, firstPage, textMatchExpression('#onlineSpectatorCount', '观众 1'), 'reconnected viewer count', options.timeoutMs);
+      await evaluate(cdp, spectatorPage, `document.querySelector('#watchChainPanel').scrollIntoView({ block: 'start' })`);
+      const image = await spectatorPage.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+      await writeFile(path.join(options.artifactDir, `online-long-chain-spectator-reconnected-${roomCode}.png`), Buffer.from(image.data, 'base64'));
+    }
     if (await evaluate(cdp, page, `document.querySelector('#responseActivate').disabled`)) {
       await click(cdp, page, '#responseChoices button:not(:disabled)');
     }
@@ -1537,11 +1593,36 @@ async function exerciseLongChain(firstPage, secondPage, spectatorPage, options, 
     const publicGraves = players.map(player => player.querySelector('details summary').textContent);
     const lp = players.map(player => player.querySelector('.watch-lp').textContent);
     return players.length === 2 && publicGraves.every(count => count.includes('公开墓地 4 张'))
-      && lp.every(value => value === '4000 LP') && document.querySelector('#watchChain').textContent === '暂无未结算连锁'
+      && lp.every(value => value === '4000 LP')
       ? { publicGraves, lp } : null;
   })()`, 'spectator sees the same graves and LP after seven links', options.timeoutMs);
+  spectatorLifecycle.settled = await readSpectatorChain(spectatorPage, 7, 'resolved', options.timeoutMs);
+  assert.equal(spectatorLifecycle.settled.outcome, '《日冕骑士》的攻击被陷阱阻断');
+  assert.ok(spectatorLifecycle.settled.rows.every(row => row.status.endsWith(row.index % 2 ? '已生效' : `被 CL${row.index + 1} 无效`)));
+  for (const [seat, cardName] of [['p1', '日冕骑士'], ['p2', '镜光反制']]) {
+    const player = `.watch-player[data-seat="${seat}"]`;
+    await click(cdp, spectatorPage, `${player} details summary`);
+    const cards = await evaluate(cdp, spectatorPage, `[...document.querySelectorAll('${player} .watch-public-pile button')].map(button => button.textContent)`);
+    assert.deepEqual(cards.toSorted(), ['断链裁决', '断链裁决', '断链裁决', cardName].sort());
+    await click(cdp, spectatorPage, `${player} .watch-public-pile button:nth-child(${cards.indexOf(cardName) + 1})`);
+    await waitForPage(cdp, spectatorPage, textMatchExpression('#watchDetail[open] #watchDetailName', cardName), 'public grave detail opens', options.timeoutMs);
+    await click(cdp, spectatorPage, '#watchDetailClose');
+  }
+  await click(cdp, spectatorPage, '[data-public-report]');
+  const publicResult = await waitForPage(cdp, spectatorPage, `(() => {
+    const entries = [...document.querySelectorAll('.public-report [data-entries] li')].map(entry => entry.textContent);
+    return entries.some(entry => entry.includes('连锁结算完成')) ? entries.filter(entry => /CL[1-7] · 《.*》(未生效|结算)$/.test(entry)) : null;
+  })()`, 'ordered settlement in public report', options.timeoutMs);
+  assert.deepEqual(publicResult.map(entry => Number(entry.match(/CL(\d+)/)[1])), [7, 6, 5, 4, 3, 2, 1]);
+  await click(cdp, spectatorPage, '.public-report [data-close]');
+  await reloadPage(cdp, spectatorPage, options.timeoutMs);
+  spectatorLifecycle.afterReload = await readSpectatorChain(spectatorPage, 7, 'resolved', options.timeoutMs);
+  assert.deepEqual(spectatorLifecycle.afterReload.rows, spectatorLifecycle.settled.rows);
+  await evaluate(cdp, spectatorPage, `document.querySelector('#watchChainPanel').scrollIntoView({ block: 'start' })`);
+  const settledImage = await spectatorPage.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+  await writeFile(path.join(options.artifactDir, `online-long-chain-spectator-settled-${roomCode}.png`), Buffer.from(settledImage.data, 'base64'));
   const reportPath = path.join(options.artifactDir, `online-long-chain-${roomCode}.json`);
-  await writeFile(reportPath, `${JSON.stringify({ roomCode, responseLayouts, resolution, landscapeReplay, spectator }, null, 2)}\n`);
+  await writeFile(reportPath, `${JSON.stringify({ roomCode, responseLayouts, resolution, landscapeReplay, spectator, spectatorLifecycle, publicResult }, null, 2)}\n`);
   console.log(`online-long-chain-smoke passed (${roomCode}, seven links, responsive order, canceled attack, spectator)`);
 }
 
@@ -2245,23 +2326,27 @@ try {
     waitForPage(cdp, firstPage, textMatchExpression("#spectatorStatus", "双方均已同意"), "1P spectator consent", options.timeoutMs),
     waitForPage(cdp, secondPage, textMatchExpression("#spectatorStatus", "双方均已同意"), "2P spectator consent", options.timeoutMs)
   ]);
-  await fill(cdp, spectatorPage, "#watchCode", roomCode);
-  await click(cdp, spectatorPage, "#watchJoinSubmit");
-  await Promise.all([
-    waitForPage(cdp, spectatorPage, visibleExpression("#watchBoard"), "public spectator board", options.timeoutMs),
-    waitForPage(cdp, firstPage, textMatchExpression("#onlineSpectatorCount", "观众 1"), "spectator count", options.timeoutMs)
-  ]);
+  if (!options.longChain) {
+    await fill(cdp, spectatorPage, "#watchCode", roomCode);
+    await click(cdp, spectatorPage, "#watchJoinSubmit");
+    await Promise.all([
+      waitForPage(cdp, spectatorPage, visibleExpression("#watchBoard"), "public spectator board", options.timeoutMs),
+      waitForPage(cdp, firstPage, textMatchExpression("#onlineSpectatorCount", "观众 1"), "spectator count", options.timeoutMs)
+    ]);
+  }
   await click(cdp, firstPage, "#readyButton");
   await click(cdp, secondPage, "#readyButton");
   await Promise.all([
     waitForPage(cdp, firstPage, textMatchExpression("#hand .card", options.chainRhythm || options.longChain ? "断链裁决" : options.tributeChoices ? "坠星巨卫" : options.effectChoices ? "余烁归轨" : "双重召唤"), "1P fixed opening", options.timeoutMs),
-    waitForPage(cdp, secondPage, textMatchExpression("#hand .card", options.chainRhythm || options.longChain ? "镜光反制" : "弱化力场"), "2P fixed opening", options.timeoutMs),
-    waitForPage(cdp, spectatorPage, `(() => {
+    waitForPage(cdp, secondPage, textMatchExpression("#hand .card", options.chainRhythm || options.longChain ? "镜光反制" : "弱化力场"), "2P fixed opening", options.timeoutMs)
+  ]);
+  if (!options.longChain) {
+    await waitForPage(cdp, spectatorPage, `(() => {
       const board = document.querySelector("#watchPlayers");
       return document.querySelectorAll("#watchPlayers .watch-player").length === 2
         && (board?.textContent || "").includes("手牌 5 张（隐藏）");
-    })()`, "spectator hidden-hand board", options.timeoutMs)
-  ]);
+    })()`, "spectator hidden-hand board", options.timeoutMs);
+  }
 
   if (options.selectionExpiry) {
     await exerciseSelectionExpiry(firstPage, secondPage, spectatorPage, options, roomCode);

@@ -3,7 +3,7 @@ import { installOnlineLifecycle } from "./online-lifecycle.js?v=20261114-network
 import { installPublicReport } from "./public-report.js?v=20261114-network-recovery-1";
 import { OnlineAuthClient } from "./online-auth-client.js?v=20261114-network-recovery-1";
 import { monsterAssets } from "./data.js";
-import { spectatorCard, spectatorName, spectatorStatus, spectatorTimeline } from "./spectator-ui.js?v=20261107-spectator-1";
+import { spectatorCard, spectatorChain, spectatorName, spectatorStatus, spectatorTimeline } from "./spectator-ui.js?v=20261202-spectator-chain-1";
 
 const el = Object.fromEntries([...document.querySelectorAll("[id]")].map((element) => [element.id, element]));
 const client = new OnlineDuelClient();
@@ -56,6 +56,24 @@ function zone(cards, label, support = false) {
   }
   return root;
 }
+
+function renderChain(view) {
+  const chain = spectatorChain(view);
+  el.watchChainPanel.hidden = !chain;
+  el.watchChain.textContent = chain?.title || "暂无未结算连锁";
+  el.watchChainOrder.textContent = chain?.order || "";
+  el.watchChainOutcome.textContent = chain?.outcome || "";
+  el.watchChainOutcome.hidden = !chain?.outcome;
+  el.watchChainLinks.replaceChildren(...(chain?.links || []).map(link => {
+    const row = text("li", "", "watch-chain-link");
+    row.dataset.chainIndex = link.chainIndex;
+    row.dataset.state = link.status;
+    row.append(text("span", `CL${link.chainIndex}`, "watch-chain-number"), text("strong", link.name),
+      text("span", `${link.ownerLabel} · ${link.statusLabel}`, "watch-chain-state"));
+    return row;
+  }));
+}
+
 function render(view) {
   if (view?.viewerRole !== "spectator") return;
   el.watchBoard.hidden = false; el.watchStale.hidden = true;
@@ -87,8 +105,7 @@ function render(view) {
     } else panel.append(text("p", seat?.ready ? "已准备" : "未准备"));
     el.watchPlayers.append(panel);
   }
-  const chain = view.machine?.chain || [];
-  el.watchChain.textContent = chain.length ? chain.map((link) => `CL${link.linkId} · ${spectatorName(view, link.playerId)} · ${link.card?.name || "等待公开"}`).join(" → ") : "暂无未结算连锁";
+  renderChain(view);
   el.watchEvents.replaceChildren(...spectatorTimeline(view).map((entry) => text("li", entry.text)));
   if (!el.watchEvents.children.length) el.watchEvents.append(text("li", "等待第一步公开行动"));
 }
