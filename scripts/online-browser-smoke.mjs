@@ -1394,6 +1394,86 @@ async function checkLongChainOrder(cdp, page, width, height, timeoutMs) {
   return { ...layout, footer: scrolled };
 }
 
+async function checkLongChainResolutionLayout(cdp, page, { width, height, columns, replay = false }, options, roomCode) {
+  await waitForPage(cdp, page, textMatchExpression('#chainResolutionStage h2', '7 段'), 'seven-link playback', options.timeoutMs);
+  const layout = await evaluate(cdp, page, `(() => {
+    const stage = document.querySelector('#chainResolutionStage');
+    const frame = stage.querySelector('.online-chain-resolution-frame');
+    const track = stage.querySelector('.online-chain-resolution-track');
+    const order = stage.querySelector('header p');
+    const bounds = frame.getBoundingClientRect();
+    const clip = { left: bounds.left + frame.clientLeft, top: bounds.top + frame.clientTop,
+      right: bounds.left + frame.clientLeft + frame.clientWidth, bottom: bounds.top + frame.clientTop + frame.clientHeight };
+    const fits = (rect, box) => rect.width > 0 && rect.height > 0 && rect.left >= box.left - 1 && rect.right <= box.right + 1
+      && rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1;
+    const range = document.createRange();
+    const textRects = element => {
+      range.selectNodeContents(element);
+      return [...range.getClientRects()];
+    };
+    const orderRects = textRects(order);
+    const labels = [...track.querySelectorAll('.online-chain-resolution-link > div:last-child > :is(strong, em)')];
+    const readable = label => {
+      const rects = textRects(label);
+      const box = label.getBoundingClientRect();
+      return label.clientWidth > 0 && label.scrollWidth <= label.clientWidth + 1 && label.scrollHeight <= label.clientHeight + 1
+        && !!rects.length && rects.every(rect => fits(rect, box) && rect.left >= clip.left - 1 && rect.right <= clip.right + 1);
+    };
+    const trackBox = track.getBoundingClientRect();
+    const topLink = track.querySelector('.online-chain-resolution-link');
+    return {
+      width: innerWidth, height: innerHeight,
+      order: order.textContent,
+      orderLines: new Set(orderRects.map(box => Math.round(box.top))).size,
+      orderVisible: orderRects.length > 0 && orderRects.every(box => fits(box, clip)),
+      firstLinkVisible: [...topLink.querySelectorAll('div:last-child > :is(strong, em)')]
+        .every(label => textRects(label).every(rect => fits(rect, clip))),
+      frameInset: Math.min(bounds.left, bounds.top, innerWidth - bounds.right, innerHeight - bounds.bottom),
+      trackInsideFrame: trackBox.left >= clip.left - 1 && trackBox.right <= clip.right + 1,
+      trackColumns: getComputedStyle(track).gridTemplateColumns.split(' ').length,
+      readableLabels: labels.length === 14 && labels.every(readable),
+      labels: labels.map(label => label.textContent),
+      horizontalOverflow: frame.scrollWidth - frame.clientWidth,
+      verticalOverflow: frame.scrollHeight - frame.clientHeight,
+      links: [...track.querySelectorAll('.online-chain-resolution-link')].map(link => [Number(link.dataset.chainIndex), link.dataset.status]),
+      summary: stage.querySelector('footer strong').textContent
+    };
+  })()`);
+  assert.deepEqual([layout.width, layout.height], [width, height]);
+  assert.equal(layout.order, '结算顺序：CL7 → CL6 → CL5 → CL4 → CL3 → CL2 → CL1');
+  assert.deepEqual(layout.links, [7, 6, 5, 4, 3, 2, 1].map(link => [link, link % 2 ? 'resolved' : 'negated']));
+  assert.deepEqual(layout.labels, [7, 6, 5, 4, 3, 2, 1].flatMap(link => [
+    link === 1 ? '镜光反制' : '断链裁决', link % 2 ? '已生效' : `被 CL${link + 1} 无效`
+  ]));
+  assert.equal(layout.summary, 'CL7、CL5、CL3、CL1 生效 · CL6、CL4、CL2 被无效');
+  assert.ok(layout.orderVisible && layout.firstLinkVisible && layout.frameInset >= 8 && layout.trackInsideFrame
+    && layout.readableLabels && layout.horizontalOverflow <= 1 && columns.includes(layout.trackColumns),
+  `Playback cards or labels do not fit ${width}x${height}: ${JSON.stringify(layout)}`);
+  if (width === 1440) assert.ok(layout.verticalOverflow <= 1, 'The full desktop chain should fit without scrolling');
+  const image = await page.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+  await writeFile(path.join(options.artifactDir, `online-long-chain-resolution-${width}x${height}-${roomCode}.png`), Buffer.from(image.data, 'base64'));
+
+  const playbackScroll = layout.verticalOverflow > 1
+    ? await wheelToScrollEdge(cdp, page, '.online-chain-resolution-frame', 'end', options.timeoutMs) : null;
+  const visibleFooter = await waitForPage(cdp, page, `(() => {
+    const frame = document.querySelector('.online-chain-resolution-frame');
+    const footer = frame?.querySelector('footer');
+    if (!footer || Number(getComputedStyle(footer).opacity) < .9) return null;
+    const frameBox = frame.getBoundingClientRect();
+    const visible = [...footer.querySelectorAll('strong, p')].every(line => {
+      const box = line.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 && line.scrollWidth <= line.clientWidth + 1
+        && box.top >= frameBox.top && box.bottom <= frameBox.bottom
+        && box.left >= frameBox.left && box.right <= frameBox.left + frame.clientWidth + 1;
+    });
+    return visible ? { outcome: footer.querySelector('p')?.textContent || null } : null;
+  })()`, `readable playback summary at ${width}x${height}`, options.timeoutMs);
+  if (replay) assert.equal(visibleFooter.outcome, '《日冕骑士》的攻击被陷阱阻断');
+  const summaryImage = await page.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+  await writeFile(path.join(options.artifactDir, `online-long-chain-summary-${width}x${height}-${roomCode}.png`), Buffer.from(summaryImage.data, 'base64'));
+  return { ...layout, playbackScroll, summaryVisible: true, outcome: visibleFooter.outcome };
+}
+
 async function exerciseLongChain(firstPage, secondPage, spectatorPage, options, roomCode) {
   const play = async (page, id) => {
     const card = `#hand .card[data-card-id="${id}"]`;
@@ -1427,53 +1507,23 @@ async function exerciseLongChain(firstPage, secondPage, spectatorPage, options, 
     await click(cdp, page, '#responseActivate');
   }
 
-  const resolution = await Promise.all([firstPage, secondPage].map(async page => {
-    await waitForPage(cdp, page, textMatchExpression('#chainResolutionStage h2', '7 段'), 'live seven-link resolution appears on both seats', options.timeoutMs);
-    return evaluate(cdp, page, `(() => {
-      const stage = document.querySelector('#chainResolutionStage');
-      const frame = stage.querySelector('.online-chain-resolution-frame');
-      const track = stage.querySelector('.online-chain-resolution-track');
-      const order = stage.querySelector('header p');
-      const range = document.createRange();
-      range.selectNodeContents(order);
-      const boxes = [...range.getClientRects()];
-      const bounds = frame.getBoundingClientRect();
-      const trackBox = track.getBoundingClientRect();
-      const labels = [...track.querySelectorAll('.online-chain-resolution-link > div:last-child > :is(strong, em)')];
-      const singleLine = label => {
-        range.selectNodeContents(label);
-        return new Set([...range.getClientRects()].map(box => Math.round(box.top))).size === 1;
-      };
-      return {
-        width: innerWidth,
-        order: order.textContent,
-        orderLines: new Set(boxes.map(box => Math.round(box.top))).size,
-        orderVisible: boxes.every(box => box.left >= bounds.left && box.right <= bounds.right
-          && box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight),
-        frameInset: Math.min(bounds.left, innerWidth - bounds.right),
-        trackInsideFrame: trackBox.left >= bounds.left && trackBox.right <= bounds.right,
-        trackColumns: getComputedStyle(track).gridTemplateColumns.split(' ').length,
-        readableLabels: labels.length === 14 && labels.every(label => label.clientWidth > 0
-          && label.scrollWidth <= label.clientWidth + 1 && singleLine(label)),
-        horizontalOverflow: frame.scrollWidth - frame.clientWidth,
-        links: [...stage.querySelectorAll('.online-chain-resolution-link')].map(link => [Number(link.dataset.chainIndex), link.dataset.status]),
-        summary: stage.querySelector('footer strong').textContent
-      };
-    })()`);
+  await firstPage.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  const resolution = await Promise.all([
+    checkLongChainResolutionLayout(cdp, firstPage, { width: 1440, height: 900, columns: [3] }, options, roomCode),
+    checkLongChainResolutionLayout(cdp, secondPage, { width: 320, height: 568, columns: [1] }, options, roomCode)
+  ]);
+  await Promise.all([firstPage, secondPage].map(page =>
+    waitForPage(cdp, page, `document.querySelector('#chainResolutionStage').hidden && document.querySelector('#actionStage').hidden`,
+      'live playback has cleared before replay', options.timeoutMs)));
+  const landscapeReplay = await Promise.all([
+    { page: firstPage, width: 480, columns: [2] }, { page: secondPage, width: 568, columns: [2, 3] }
+  ].map(async ({ page, width, columns }) => {
+    await page.cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 320, deviceScaleFactor: 1, mobile: false });
+    await waitForPage(cdp, page, `innerWidth === ${width} && innerHeight === 320`, 'short landscape playback viewport', options.timeoutMs);
+    await click(cdp, page, '#onlineToolsToggle');
+    await click(cdp, page, '#lastChainButton');
+    return checkLongChainResolutionLayout(cdp, page, { width, height: 320, columns, replay: true }, options, roomCode);
   }));
-  for (const result of resolution) {
-    assert.equal(result.order, '结算顺序：CL7 → CL6 → CL5 → CL4 → CL3 → CL2 → CL1');
-    assert.deepEqual(result.links, [7, 6, 5, 4, 3, 2, 1].map(link => [link, link % 2 ? 'resolved' : 'negated']));
-    assert.equal(result.summary, 'CL7、CL5、CL3、CL1 生效 · CL6、CL4、CL2 被无效');
-    assert.ok(result.orderVisible && result.orderLines > 0 && result.horizontalOverflow <= 1, `Live resolution order overflows: ${JSON.stringify(result)}`);
-  }
-  const narrowResolution = resolution[1];
-  assert.ok(narrowResolution.width === 320 && narrowResolution.frameInset >= 10 && narrowResolution.trackInsideFrame
-    && narrowResolution.trackColumns === 1 && narrowResolution.readableLabels,
-    `Narrow playback cards or labels do not fit: ${JSON.stringify(narrowResolution)}`);
-  const image = await secondPage.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
-  await writeFile(path.join(options.artifactDir, `online-long-chain-resolution-320x568-${roomCode}.png`), Buffer.from(image.data, 'base64'));
-  const playbackScroll = await wheelToScrollEdge(cdp, secondPage, '.online-chain-resolution-frame', 'end', options.timeoutMs);
 
   await Promise.all([[firstPage, '#playerField'], [secondPage, '#aiField']].map(([page, field]) =>
     waitForPage(cdp, page, `(() => {
@@ -1491,7 +1541,7 @@ async function exerciseLongChain(firstPage, secondPage, spectatorPage, options, 
       ? { publicGraves, lp } : null;
   })()`, 'spectator sees the same graves and LP after seven links', options.timeoutMs);
   const reportPath = path.join(options.artifactDir, `online-long-chain-${roomCode}.json`);
-  await writeFile(reportPath, `${JSON.stringify({ roomCode, responseLayouts, resolution, playbackScroll, spectator }, null, 2)}\n`);
+  await writeFile(reportPath, `${JSON.stringify({ roomCode, responseLayouts, resolution, landscapeReplay, spectator }, null, 2)}\n`);
   console.log(`online-long-chain-smoke passed (${roomCode}, seven links, responsive order, canceled attack, spectator)`);
 }
 
