@@ -16,7 +16,7 @@ import { reconcileHandOrder, shiftHandCard, insertHandCard, sortHandCardsByType 
 import { monsterAssets } from "./data.js";
 import { OnlineDuelClient } from "./online-duel-client.js?v=20261114-network-recovery-1";
 import { installOnlineLifecycle } from "./online-lifecycle.js?v=20261114-network-recovery-1";
-import { installPublicReport } from "./public-report.js?v=20261203-report-page-growth-1";
+import { installPublicReport } from "./public-report.js?v=20261203-report-turn-filter-1";
 import { readCustomDecks } from "./custom-decks.js";
 import { normalizeOnlineDeckChoice, onlineDeckOptions } from "./online-decks.js?v=20261107-online-decks-1";
 import { OnlineAuthClient } from "./online-auth-client.js?v=20261114-network-recovery-1";

@@ -29,7 +29,8 @@ export function installPublicReport(client) {
     if (!pending && data && connected) {
       el.first.disabled = el.prev.disabled = data.page === 0;
       el.next.disabled = data.page >= data.pages - 1;
-      el.last.disabled = data.finished && el.next.disabled;
+      const canGrow = !data.finished && (loadedTurn === 0 || loadedTurn === data.turns.at(-1));
+      el.last.disabled = el.next.disabled && !canGrow;
     }
   };
   const options = (select, values, value) => {
@@ -59,8 +60,9 @@ export function installPublicReport(client) {
   }
   async function load({ page = 0, duelNumber = data?.duelNumber, turn = Number(el.turn.value) || 0, keepPosition = false, fromPagination = null } = {}) {
     if (pending || stale) return;
+    const keepIfSamePage = keepPosition || fromPagination === el.last;
     pending = true; controls();
-    if (!keepPosition || !data) {
+    if (!keepIfSamePage || !data) {
       el.error.textContent = "";
       el.status.textContent = "正在读取公开战报…";
     }
@@ -68,14 +70,14 @@ export function installPublicReport(client) {
     try {
       const next = await client.publicHistory({ ...(duelNumber ? { duelNumber } : {}), page, turn });
       if (version !== generation || !dialog.open || next.roomCode !== room) return;
-      const position = keepPosition ? readingPosition() : null;
+      const position = keepIfSamePage && data?.page === next.page ? readingPosition() : null;
       data = next; loadedTurn = turn;
       options(el.game, data.duels.map((id) => [id, `第 ${id} 局`]), data.duelNumber);
       offerCurrentDuel(client.view);
       options(el.turn, [[0, "全部回合"], ...data.turns.map((id) => [id, `第 ${id} 回合`])], turn);
       el.error.textContent = "";
-      el.status.textContent = `房间 ${data.roomCode} · 第 ${data.duelNumber} 局 · ${data.finished ? "已结束" : "进行中，可刷新获取最新"} · 共 ${data.total} 条${data.partial ? "（旧房间，升级前记录缺失）" : "（从开局记录）"}`;
-      el.page.textContent = `${data.page + 1} / ${data.pages} 页 · ${data.filteredTotal} 条`;
+      el.status.textContent = `房间 ${data.roomCode} · 第 ${data.duelNumber} 局 · ${data.finished ? "已结束" : "进行中，可刷新获取最新"} · 本局共 ${data.total} 条${data.partial ? "（旧房间，升级前记录缺失）" : "（从开局记录）"}`;
+      el.page.textContent = `${data.page + 1} / ${data.pages} 页 · ${turn ? "本回合 " : ""}${data.filteredTotal} 条`;
       const rows = data.entries.map((entry) => {
         const li = document.createElement("li"); li.value = entry.seq;
         li.textContent = `第 ${entry.turn} 回合 · ${entry.text}`; return li;
