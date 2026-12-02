@@ -23,6 +23,7 @@ export function installPublicReport(client) {
   const el = Object.fromEntries(["close", "game", "turn", "refresh", "export", "status", "error", "entries", "first", "prev", "next", "last", "page"].map((id) => [id, dialog.querySelector(`[data-${id}]`)]));
   const exportStatus = dialog.querySelector("[data-export-status]");
   let data = null, loadedTurn = 0, room = null, pending = false, generation = 0, opener = null, stale = false;
+  let exportState = "idle";
   const controls = () => {
     const connected = !stale && client.socket?.readyState === 1;
     for (const id of ["game", "turn", "refresh", "export", "first", "prev", "next", "last"]) el[id].disabled = pending || !data || !connected;
@@ -45,9 +46,13 @@ export function installPublicReport(client) {
   }
   function showDisconnected() {
     restoreSelection();
-    exportStatus.textContent = "";
     el.error.textContent = "";
-    el.status.textContent = data ? "连接中断，保留已读取的公开战报。" : "连接中断，恢复后可读取公开战报。";
+    if (exportState === "interrupted") {
+      exportStatus.textContent = "导出已中断，恢复连接后可重试。";
+    } else {
+      exportStatus.textContent = "";
+      el.status.textContent = data ? "连接中断，保留已读取的公开战报。" : "连接中断，恢复后可读取公开战报。";
+    }
     controls();
   }
   function offerCurrentDuel(view) {
@@ -63,6 +68,7 @@ export function installPublicReport(client) {
   async function load({ page = 0, duelNumber = data?.duelNumber, turn = Number(el.turn.value) || 0, keepPosition = false, fromPagination = null } = {}) {
     if (pending || stale) return;
     const keepIfSamePage = keepPosition || fromPagination === el.last;
+    exportState = "idle";
     pending = true; controls();
     if (!keepIfSamePage || !data) {
       exportStatus.textContent = "";
@@ -110,11 +116,11 @@ export function installPublicReport(client) {
       }
     }
   }
-  function close() { generation += 1; pending = false; data = null; if (dialog.open) dialog.close(); }
+  function close() { generation += 1; pending = false; data = null; exportState = "idle"; if (dialog.open) dialog.close(); }
   document.addEventListener("click", (event) => {
     const trigger = event.target.closest?.("[data-public-report]");
     if (!trigger || !client.view?.duelNumber) return;
-    opener = trigger; room = client.view.roomCode; data = null; generation += 1; pending = false;
+    opener = trigger; room = client.view.roomCode; data = null; generation += 1; pending = false; exportState = "idle";
     el.entries.replaceChildren(); el.error.textContent = ""; el.page.textContent = ""; exportStatus.textContent = "";
     options(el.game, [], ""); options(el.turn, [[0, "全部回合"]], 0);
     if (!dialog.open) dialog.showModal();
@@ -126,7 +132,7 @@ export function installPublicReport(client) {
   el.close.addEventListener("click", close);
   dialog.addEventListener("keydown", (event) => { if (event.key === "Escape") event.stopPropagation(); });
   dialog.addEventListener("close", () => {
-    generation += 1; pending = false; data = null;
+    generation += 1; pending = false; data = null; exportState = "idle";
     if (!opener?.isConnected || !opener.getClientRects().length) return;
     opener.focus({ preventScroll: true });
     if (document.activeElement !== opener) return;
@@ -143,6 +149,7 @@ export function installPublicReport(client) {
   el.export.addEventListener("click", async () => {
     if (pending || !data) return;
     const version = generation, duelNumber = data.duelNumber;
+    exportState = "pending";
     pending = true; controls(); el.error.textContent = ""; exportStatus.textContent = "正在准备整局公开战报…";
     try {
       const first = await client.publicHistory({ duelNumber, page: 0 });
@@ -164,6 +171,7 @@ export function installPublicReport(client) {
     }
     finally {
       if (version === generation) {
+        exportState = "idle";
         pending = false; controls();
         if (dialog.open && document.activeElement === document.body) el.export.focus({ preventScroll: true });
       }
@@ -177,14 +185,20 @@ export function installPublicReport(client) {
     if (view.roomCode !== room) { close(); return; }
     offerCurrentDuel(view);
     if (recovered) {
-      el.status.textContent = data ? "连接已恢复，可刷新读取最新公开记录。" : "连接已恢复，可刷新读取公开战报。";
       controls();
+      if (exportState === "interrupted") {
+        exportStatus.textContent = "连接已恢复，可重新导出整局文本。";
+        if (document.activeElement === document.body) el.export.focus({ preventScroll: true });
+      } else {
+        el.status.textContent = data ? "连接已恢复，可刷新读取最新公开记录。" : "连接已恢复，可刷新读取公开战报。";
+      }
     }
   });
   client.on("connection", ({ connected }) => {
     if (connected) return;
     stale = true;
     if (!dialog.open) return;
+    if (exportState === "pending") exportState = "interrupted";
     generation += 1;
     pending = false;
     showDisconnected();

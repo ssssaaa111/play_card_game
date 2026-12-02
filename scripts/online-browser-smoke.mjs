@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -1720,13 +1720,54 @@ async function checkFilteredReportExport(page, options, roomCode) {
   })()`;
   const before = await evaluate(cdp, page, position);
   assert.equal(await evaluate(cdp, page, `document.querySelector('.public-report [data-export]').textContent`), '导出整局文本');
-  const { downloadPath, turns } = await downloadPublicReport(page, { ...options, artifactDir: path.join(options.artifactDir, 'filtered-export') }, roomCode, 55);
+  const artifactDir = path.join(options.artifactDir, 'filtered-export');
+  await mkdir(artifactDir, { recursive: true });
+  await page.cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: artifactDir });
+  await evaluate(cdp, page, `(() => {
+    const send = WebSocket.prototype.send;
+    const click = HTMLAnchorElement.prototype.click;
+    const trace = window.reportExportTrace = { pages: [], downloadStarts: 0 };
+    WebSocket.prototype.send = function (payload) {
+      const message = JSON.parse(payload);
+      if (message.type === ${JSON.stringify(DuelClientMessage.publicHistory)}) {
+        const { page, through } = message.payload;
+        trace.pages.push({ page, through: through ?? null });
+        if (page === 1 && trace.pages.length === 2) { this.close(); return; }
+      }
+      return send.call(this, payload);
+    };
+    HTMLAnchorElement.prototype.click = function () {
+      if (this.download.startsWith('star-duel-')) trace.downloadStarts++;
+      return click.call(this);
+    };
+    window.stopReportExportTrace = () => {
+      WebSocket.prototype.send = send;
+      HTMLAnchorElement.prototype.click = click;
+      delete window.reportExportTrace;
+      delete window.stopReportExportTrace;
+      return trace;
+    };
+  })()`);
+  const reportFiles = async () => (await readdir(artifactDir)).filter(name => name.startsWith(`star-duel-${roomCode}-game-1-public`));
+  await click(cdp, page, '.public-report [data-export]');
+  await waitForPage(cdp, page, textMatchExpression('.public-report [data-export-status]', '连接已恢复，可重新导出整局文本。'), 'export can be retried after the second page is interrupted', timeoutMs);
+  const recovered = await evaluate(cdp, page, position);
+  assert.deepEqual(recovered, before, 'An interrupted export moved the report off its reading position');
+  assert.equal(await evaluate(cdp, page, `document.activeElement.matches('.public-report [data-export]')`), true, 'Reconnecting did not return focus to the retry button');
+  const singleAttempt = [{ page: 0, through: null }, { page: 1, through: 55 }];
+  assert.deepEqual(await evaluate(cdp, page, `window.reportExportTrace`), { pages: singleAttempt, downloadStarts: 0 });
+  assert.deepEqual(await reportFiles(), [], 'The interrupted attempt downloaded a partial file');
+
+  const { downloadPath, turns } = await downloadPublicReport(page, { ...options, artifactDir }, roomCode, 55);
   assert.deepEqual(turns, [1, 2, 3, 4], 'Export must include public records from turns outside the third-turn filter');
   const after = await evaluate(cdp, page, position);
   assert.deepEqual(after, before, 'Export changed the filtered report layout or reading position');
   assert.equal(await evaluate(cdp, page, `document.activeElement.matches('.public-report [data-export]')`), true);
+  const exportTrace = await evaluate(cdp, page, `window.stopReportExportTrace()`);
+  assert.deepEqual(exportTrace, { pages: [...singleAttempt, ...singleAttempt], downloadStarts: 1 });
+  assert.deepEqual(await reportFiles(), [path.basename(downloadPath)]);
   await resize(320, 568);
-  return { before, after, downloadedEntries: 55, turns, downloadPath };
+  return { before, recovered, after, exportTrace, downloadedEntries: 55, turns, downloadPath };
 }
 
 async function checkCompactReport(page, { timeoutMs, artifactDir }, roomCode) {
