@@ -1499,6 +1499,83 @@ async function readSpectatorChain(page, count, state, timeoutMs) {
   return view;
 }
 
+async function checkSpectatorReading(firstPage, secondPage, spectatorPage, options, roomCode) {
+  const { timeoutMs } = options;
+  const pileSelector = '.watch-player details';
+  for (const seat of ['p2', 'p1']) await click(cdp, spectatorPage, `.watch-player[data-seat="${seat}"] details summary`);
+  const grave = `[data-seat="p1"] .watch-public-pile button:last-child`;
+  await evaluate(cdp, spectatorPage, `document.querySelector(${JSON.stringify(grave)}).focus()`);
+  const pilePosition = `(() => {
+    const active = document.activeElement;
+    return { open: [...document.querySelectorAll('${pileSelector}')].map(pile => pile.open),
+      card: active.dataset.cardId, top: active.getBoundingClientRect().top };
+  })()`;
+  const initialGraves = await evaluate(cdp, spectatorPage, pilePosition);
+  assert.ok(initialGraves.card && initialGraves.open.every(Boolean));
+  await endTurn(cdp, firstPage, timeoutMs);
+  await waitForPage(cdp, spectatorPage, textMatchExpression('#watchPhase', `${SECOND_PLAYER.name}的回合`), 'spectator receives a live turn update', timeoutMs);
+  const updatedGraves = await evaluate(cdp, spectatorPage, pilePosition);
+  assert.deepEqual(updatedGraves.open, initialGraves.open);
+  assert.equal(updatedGraves.card, initialGraves.card);
+  assert.ok(Math.abs(updatedGraves.top - initialGraves.top) <= 1, 'Grave reading position moved when the duel updated');
+
+  await click(cdp, spectatorPage, '[data-public-report]');
+  await waitForPage(cdp, spectatorPage, `document.querySelector('.public-report [data-turn] option[value="3"]')`, 'report turn filters', timeoutMs);
+  const chooseReport = (selector, value) => evaluate(cdp, spectatorPage, `(() => {
+    const field = document.querySelector(${JSON.stringify(selector)});
+    field.value = ${JSON.stringify(value)};
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await chooseReport('.public-report [data-turn]', '3');
+  await waitForPage(cdp, spectatorPage, textMatchExpression('.public-report [data-entries] li', '第 3 回合'), 'filtered public report', timeoutMs);
+  await wheelToScrollEdge(cdp, spectatorPage, '.public-report [data-entries]', 'end', timeoutMs);
+  const reportPosition = `(() => {
+    const dialog = document.querySelector('.public-report');
+    const list = dialog.querySelector('[data-entries]');
+    const top = list.getBoundingClientRect().top;
+    const firstVisible = [...list.children].find(row => row.getBoundingClientRect().bottom > top);
+    return { open: dialog.open, duel: dialog.querySelector('[data-game]').value, turn: dialog.querySelector('[data-turn]').value,
+      scroll: list.scrollTop, entry: firstVisible?.value, page: dialog.querySelector('[data-page]').textContent,
+      options: [...dialog.querySelector('[data-game]').options].map(option => option.value) };
+  })()`;
+  const initialReport = await evaluate(cdp, spectatorPage, reportPosition);
+  assert.ok(initialReport.scroll > 0 && initialReport.entry);
+
+  await Promise.all([firstPage, secondPage].map(page => page.cdp.send('Emulation.clearDeviceMetricsOverride')));
+  await doubleClickText(cdp, secondPage, '#hand .card.action-ready', '铁壁守卫');
+  await waitForPage(cdp, spectatorPage, textMatchExpression('.watch-player[data-seat="p2"] .watch-zone', '铁壁守卫'), 'spectator sees a live summon while reading', timeoutMs);
+  assert.deepEqual(await evaluate(cdp, spectatorPage, reportPosition), initialReport, 'A live summon moved the open report');
+  await click(cdp, firstPage, '#onlineToolsToggle');
+  await click(cdp, firstPage, '#forfeitButton');
+  await click(cdp, firstPage, '#forfeitConfirm');
+  await Promise.all([firstPage, secondPage].map(page =>
+    waitForPage(cdp, page, visibleExpression('#onlineResult[open]'), 'players can request the next duel', timeoutMs)));
+  await click(cdp, firstPage, '#resultRematch');
+  await waitForPage(cdp, secondPage, textMatchExpression('#resultRematch', '接受再战'), 'second player can accept rematch', timeoutMs);
+  await click(cdp, secondPage, '#resultRematch');
+  await waitForPage(cdp, spectatorPage, textMatchExpression('#watchSeries', '第 2 局'), 'spectator sees the rematch', timeoutMs);
+  const afterRematch = await evaluate(cdp, spectatorPage, reportPosition);
+  assert.deepEqual(afterRematch, { ...initialReport, options: ['1', '2'] }, 'Rematch moved the open report or failed to offer the new duel');
+  await click(cdp, spectatorPage, '.public-report [data-refresh]');
+  await waitForPage(cdp, spectatorPage, textMatchExpression('.public-report [data-status]', '已结束'), 'previous report refreshes on the current page', timeoutMs);
+  assert.deepEqual(await evaluate(cdp, spectatorPage, reportPosition), afterRematch, 'Refreshing moved a filtered historical report');
+  const image = await spectatorPage.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+  await writeFile(path.join(options.artifactDir, `online-spectator-rematch-reading-${roomCode}.png`), Buffer.from(image.data, 'base64'));
+  await chooseReport('.public-report [data-game]', '2');
+  await waitForPage(cdp, spectatorPage, textMatchExpression('.public-report [data-status]', '第 2 局'), 'new report is available without reopening', timeoutMs);
+  const nextReport = await evaluate(cdp, spectatorPage, reportPosition);
+  assert.deepEqual([nextReport.duel, nextReport.turn, nextReport.scroll], ['2', '0', 0]);
+  await click(cdp, spectatorPage, '.public-report [data-close]');
+  const reportEntryVisible = await waitForPage(cdp, spectatorPage, `(() => {
+    const entry = document.querySelector('#watchBoard [data-public-report]');
+    const { top, bottom } = entry.getBoundingClientRect();
+    return document.activeElement === entry && top >= -1 && bottom <= innerHeight + 1;
+  })()`, 'closing report returns focus to the visible spectator entry', timeoutMs);
+  const nextGraves = await evaluate(cdp, spectatorPage, `[...document.querySelectorAll('${pileSelector}')].map(pile => ({ open: pile.open, cards: pile.querySelectorAll('button').length }))`);
+  assert.deepEqual(nextGraves, [{ open: true, cards: 0 }, { open: true, cards: 0 }], 'Rematch closed the graves or displayed cards from the previous duel');
+  return { initialGraves, updatedGraves, initialReport, afterRematch, nextReport, nextGraves, reportEntryVisible };
+}
+
 async function exerciseLongChain(firstPage, secondPage, spectatorPage, options, roomCode) {
   const play = async (page, id) => {
     const card = `#hand .card[data-card-id="${id}"]`;
@@ -1621,8 +1698,9 @@ async function exerciseLongChain(firstPage, secondPage, spectatorPage, options, 
   await evaluate(cdp, spectatorPage, `document.querySelector('#watchChainPanel').scrollIntoView({ block: 'start' })`);
   const settledImage = await spectatorPage.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
   await writeFile(path.join(options.artifactDir, `online-long-chain-spectator-settled-${roomCode}.png`), Buffer.from(settledImage.data, 'base64'));
+  const reading = await checkSpectatorReading(firstPage, secondPage, spectatorPage, options, roomCode);
   const reportPath = path.join(options.artifactDir, `online-long-chain-${roomCode}.json`);
-  await writeFile(reportPath, `${JSON.stringify({ roomCode, responseLayouts, resolution, landscapeReplay, spectator, spectatorLifecycle, publicResult }, null, 2)}\n`);
+  await writeFile(reportPath, `${JSON.stringify({ roomCode, responseLayouts, resolution, landscapeReplay, spectator, spectatorLifecycle, publicResult, reading }, null, 2)}\n`);
   console.log(`online-long-chain-smoke passed (${roomCode}, seven links, responsive order, canceled attack, spectator)`);
 }
 
