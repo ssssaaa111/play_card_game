@@ -1618,7 +1618,65 @@ async function checkSpectatorReading(firstPage, secondPage, spectatorPage, optio
   await waitForPage(cdp, spectatorPage, textMatchExpression('.public-report [data-status]', '第 2 局'), 'report opened offline loads without reopening', timeoutMs);
   const openedOfflineReport = await evaluate(cdp, spectatorPage, reportPosition);
   assert.deepEqual(openedOfflineReport, nextReport);
-  return { initialGraves, offlineGraves, updatedGraves, initialReport, reconnectedReport, afterRematch, nextReport, nextGraves, reportEntryVisible, openedOfflineReport };
+  await chooseReport('.public-report [data-game]', '1');
+  await waitForPage(cdp, spectatorPage, textMatchExpression('.public-report [data-page]', '1 / 2 页'), 'previous duel has two pages to read', timeoutMs);
+  const compactReport = await checkCompactReport(spectatorPage, options, roomCode);
+  return { initialGraves, offlineGraves, updatedGraves, initialReport, reconnectedReport, afterRematch, nextReport, nextGraves, reportEntryVisible, openedOfflineReport, compactReport };
+}
+
+async function checkCompactReport(page, { timeoutMs, artifactDir }, roomCode) {
+  const layouts = [];
+  for (const width of [568, 480]) {
+    await page.cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 320, deviceScaleFactor: 1, mobile: false });
+    const layout = await waitForPage(cdp, page, `(() => {
+      if (innerWidth !== ${width} || innerHeight !== 320) return null;
+      const dialog = document.querySelector('.public-report');
+      const bounds = dialog.getBoundingClientRect();
+      const fits = [...dialog.querySelectorAll('button, select')].every(control => {
+        const rect = control.getBoundingClientRect();
+        return rect.width >= 44 && rect.height >= 44 && rect.left >= bounds.left && rect.right <= bounds.right
+          && rect.top >= bounds.top && rect.bottom <= bounds.bottom && rect.bottom <= innerHeight;
+      });
+      return { width: innerWidth, height: innerHeight, listHeight: dialog.querySelector('[data-entries]').clientHeight, fits };
+    })()`, 'short landscape public report', timeoutMs);
+    assert.ok(layout.fits && layout.listHeight >= 110, `Short landscape report leaves too little room or clips controls: ${JSON.stringify(layout)}`);
+    layouts.push(layout);
+  }
+
+  const listSelector = '.public-report [data-entries]';
+  const listState = `(() => {
+    const list = document.querySelector('${listSelector}');
+    return { first: list.firstElementChild?.value, last: list.lastElementChild?.value, scroll: list.scrollTop,
+      focused: document.activeElement === list };
+  })()`;
+  await pressEnterOn(page, '.public-report [data-next]', timeoutMs);
+  const nextPage = await waitForPage(cdp, page, `(() => {
+    const state = ${listState};
+    return state.first === 51 && state.focused && state.scroll === 0 && state;
+  })()`, 'page two starts at record 51 and focuses its list', timeoutMs);
+  await wheelToScrollEdge(cdp, page, listSelector, 'end', timeoutMs);
+  const beforeExport = await evaluate(cdp, page, listState);
+
+  await page.cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: artifactDir });
+  await click(cdp, page, '.public-report [data-export]');
+  await waitForPage(cdp, page, textMatchExpression('.public-report [data-status]', `全部 ${nextPage.last} 条公开记录`), 'complete public report download status', timeoutMs);
+  const downloadPath = path.join(artifactDir, `star-duel-${roomCode}-game-1-public.txt`);
+  const report = await waitFor(() => readFile(downloadPath, 'utf8'), 'downloaded public report text', timeoutMs);
+  assert.ok(report.startsWith('\uFEFF星魂决斗 · 公开战报'));
+  assert.deepEqual([...report.matchAll(/^#(\d+) · /gm)].map(match => Number(match[1])), Array.from({ length: nextPage.last }, (_, index) => index + 1));
+  assert.deepEqual(await evaluate(cdp, page, listState), { ...beforeExport, focused: false }, 'Export moved the report off the current page or reading position');
+  const exportFocused = await evaluate(cdp, page, `document.activeElement.matches('.public-report [data-export]')`);
+  assert.equal(exportFocused, true, 'Export did not return focus to its button');
+  await click(cdp, page, '.public-report [data-prev]');
+  const previousPage = await waitForPage(cdp, page, `(() => {
+    const state = ${listState};
+    return state.first === 1 && state.focused && state.scroll === 0 && state;
+  })()`, 'back to the first page with reading focus', timeoutMs);
+  const screenshotPath = path.join(artifactDir, `online-spectator-report-480x320-${roomCode}.png`);
+  await writeFile(screenshotPath, Buffer.from((await page.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })).data, 'base64'));
+  await click(cdp, page, '.public-report [data-close]');
+  const returnFocus = await waitForPage(cdp, page, `document.activeElement.matches('#watchBoard [data-public-report]')`, 'short report returns focus to the opener', timeoutMs);
+  return { layouts, nextPage, previousPage, exportFocused, downloadedEntries: nextPage.last, returnFocus, screenshotPath, downloadPath };
 }
 
 async function exerciseLongChain(firstPage, secondPage, spectatorPage, options, roomCode) {

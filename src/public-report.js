@@ -15,8 +15,9 @@ export function installPublicReport(client) {
   dialog.setAttribute("aria-labelledby", "publicReportTitle");
   dialog.innerHTML = `<header><h2 id="publicReportTitle">完整公开战报</h2><button type="button" data-close>关闭战报</button></header>
     <p class="report-note">仅公开行动，不含手牌和牌序。按需读取，不会暂停正在进行的对局。房间过期前可查阅，请及时导出留存。</p>
-    <div class="report-controls"><label>对局<select data-game aria-label="战报对局"></select></label><label>回合<select data-turn aria-label="战报回合"></select></label><button type="button" data-refresh>刷新战报</button><button type="button" data-export>导出本局文本</button></div>
-    <p data-status role="status"></p><p data-error role="alert"></p><ol data-entries tabindex="0" aria-label="公开行动记录"></ol>
+    <div class="report-controls"><label><span>对局</span><select data-game aria-label="战报对局"></select></label><label><span>回合</span><select data-turn aria-label="战报回合"></select></label><button type="button" data-refresh>刷新战报</button><button type="button" data-export>导出本局文本</button></div>
+    <div><p data-status role="status"></p><p data-error role="alert"></p></div>
+    <ol data-entries tabindex="0" aria-label="公开行动记录"></ol>
     <footer><button type="button" data-first>开局</button><button type="button" data-prev>上一页</button><span data-page></span><button type="button" data-next>下一页</button><button type="button" data-last>最新页</button></footer>`;
   document.body.append(dialog);
   const el = Object.fromEntries(["close", "game", "turn", "refresh", "export", "status", "error", "entries", "first", "prev", "next", "last", "page"].map((id) => [id, dialog.querySelector(`[data-${id}]`)]));
@@ -50,7 +51,7 @@ export function installPublicReport(client) {
     const id = String(view.duelNumber);
     if (![...el.game.options].some(option => option.value === id)) el.game.add(new Option(`第 ${id} 局`, id));
   }
-  async function load({ page = 0, duelNumber = data?.duelNumber, turn = Number(el.turn.value) || 0, keepPosition = false } = {}) {
+  async function load({ page = 0, duelNumber = data?.duelNumber, turn = Number(el.turn.value) || 0, keepPosition = false, fromPagination = null } = {}) {
     if (pending || stale) return;
     const scrollTop = keepPosition ? el.entries.scrollTop : 0;
     pending = true; controls(); el.error.textContent = ""; el.status.textContent = "正在读取公开战报…";
@@ -69,6 +70,9 @@ export function installPublicReport(client) {
         li.textContent = `第 ${entry.turn} 回合 · ${entry.text}`; return li;
       }));
       el.entries.scrollTop = scrollTop;
+      if (fromPagination && (document.activeElement === fromPagination || document.activeElement === document.body)) {
+        el.entries.focus({ preventScroll: true });
+      }
     } catch (error) {
       if (version === generation) {
         restoreSelection();
@@ -105,7 +109,7 @@ export function installPublicReport(client) {
   el.turn.addEventListener("change", () => { void load(); });
   el.refresh.addEventListener("click", () => { void load({ duelNumber: data?.duelNumber || client.view?.duelNumber, page: data?.page || 0, keepPosition: true }); });
   for (const [id, page] of [["first", () => 0], ["prev", () => data.page - 1], ["next", () => data.page + 1], ["last", () => data.pages - 1]]) {
-    el[id].addEventListener("click", () => { void load({ page: page() }); });
+    el[id].addEventListener("click", () => { void load({ page: page(), fromPagination: el[id] }); });
   }
   el.export.addEventListener("click", async () => {
     if (pending || !data) return;
@@ -124,7 +128,12 @@ export function installPublicReport(client) {
       link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
       el.status.textContent = `已导出第 ${duelNumber} 局全部 ${entries.length} 条公开记录${first.partial ? "（旧房间部分记录）" : ""}。`;
     } catch (error) { if (version === generation) el.error.textContent = error.message; }
-    finally { if (version === generation) { pending = false; controls(); } }
+    finally {
+      if (version === generation) {
+        pending = false; controls();
+        if (dialog.open && document.activeElement === document.body) el.export.focus({ preventScroll: true });
+      }
+    }
   });
   client.on("watch-ended", close);
   client.on("view", (view) => {
