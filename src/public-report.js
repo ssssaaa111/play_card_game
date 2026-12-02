@@ -28,7 +28,8 @@ export function installPublicReport(client) {
     el.refresh.disabled = pending || !connected;
     if (!pending && data && connected) {
       el.first.disabled = el.prev.disabled = data.page === 0;
-      el.next.disabled = el.last.disabled = data.page >= data.pages - 1;
+      el.next.disabled = data.page >= data.pages - 1;
+      el.last.disabled = data.finished && el.next.disabled;
     }
   };
   const options = (select, values, value) => {
@@ -51,25 +52,40 @@ export function installPublicReport(client) {
     const id = String(view.duelNumber);
     if (![...el.game.options].some(option => option.value === id)) el.game.add(new Option(`第 ${id} 局`, id));
   }
+  function readingPosition() {
+    const top = el.entries.getBoundingClientRect().top;
+    const row = [...el.entries.children].find(entry => entry.getBoundingClientRect().bottom > top);
+    return { scrollTop: el.entries.scrollTop, seq: row?.value, offset: row && row.getBoundingClientRect().top - top };
+  }
   async function load({ page = 0, duelNumber = data?.duelNumber, turn = Number(el.turn.value) || 0, keepPosition = false, fromPagination = null } = {}) {
     if (pending || stale) return;
-    const scrollTop = keepPosition ? el.entries.scrollTop : 0;
-    pending = true; controls(); el.error.textContent = ""; el.status.textContent = "正在读取公开战报…";
+    pending = true; controls();
+    if (!keepPosition || !data) {
+      el.error.textContent = "";
+      el.status.textContent = "正在读取公开战报…";
+    }
     const version = generation;
     try {
       const next = await client.publicHistory({ ...(duelNumber ? { duelNumber } : {}), page, turn });
       if (version !== generation || !dialog.open || next.roomCode !== room) return;
+      const position = keepPosition ? readingPosition() : null;
       data = next; loadedTurn = turn;
       options(el.game, data.duels.map((id) => [id, `第 ${id} 局`]), data.duelNumber);
       offerCurrentDuel(client.view);
       options(el.turn, [[0, "全部回合"], ...data.turns.map((id) => [id, `第 ${id} 回合`])], turn);
+      el.error.textContent = "";
       el.status.textContent = `房间 ${data.roomCode} · 第 ${data.duelNumber} 局 · ${data.finished ? "已结束" : "进行中，可刷新获取最新"} · 共 ${data.total} 条${data.partial ? "（旧房间，升级前记录缺失）" : "（从开局记录）"}`;
       el.page.textContent = `${data.page + 1} / ${data.pages} 页 · ${data.filteredTotal} 条`;
-      el.entries.replaceChildren(...data.entries.map((entry) => {
+      const rows = data.entries.map((entry) => {
         const li = document.createElement("li"); li.value = entry.seq;
         li.textContent = `第 ${entry.turn} 回合 · ${entry.text}`; return li;
-      }));
-      el.entries.scrollTop = scrollTop;
+      });
+      el.entries.replaceChildren(...rows);
+      el.entries.scrollTop = 0;
+      if (position) {
+        const row = rows.find(entry => entry.value === position.seq);
+        el.entries.scrollTop = row ? row.getBoundingClientRect().top - el.entries.getBoundingClientRect().top - position.offset : position.scrollTop;
+      }
       if (fromPagination && (document.activeElement === fromPagination || document.activeElement === document.body)) {
         el.entries.focus({ preventScroll: true });
       }
@@ -80,7 +96,12 @@ export function installPublicReport(client) {
         el.status.textContent = "读取未成功，可刷新重试。";
       }
     }
-    finally { if (version === generation) { pending = false; controls(); } }
+    finally {
+      if (version === generation) {
+        pending = false; controls();
+        if (keepPosition && document.activeElement === document.body) el.refresh.focus({ preventScroll: true });
+      }
+    }
   }
   function close() { generation += 1; pending = false; data = null; if (dialog.open) dialog.close(); }
   document.addEventListener("click", (event) => {
@@ -108,7 +129,8 @@ export function installPublicReport(client) {
   el.game.addEventListener("change", () => { void load({ duelNumber: Number(el.game.value), turn: 0 }); });
   el.turn.addEventListener("change", () => { void load(); });
   el.refresh.addEventListener("click", () => { void load({ duelNumber: data?.duelNumber || client.view?.duelNumber, page: data?.page || 0, keepPosition: true }); });
-  for (const [id, page] of [["first", () => 0], ["prev", () => data.page - 1], ["next", () => data.page + 1], ["last", () => data.pages - 1]]) {
+  // The history API clamps out-of-range pages to the latest page in the same query.
+  for (const [id, page] of [["first", () => 0], ["prev", () => data.page - 1], ["next", () => data.page + 1], ["last", () => Number.MAX_SAFE_INTEGER]]) {
     el[id].addEventListener("click", () => { void load({ page: page(), fromPagination: el[id] }); });
   }
   el.export.addEventListener("click", async () => {

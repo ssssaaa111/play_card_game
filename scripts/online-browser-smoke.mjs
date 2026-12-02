@@ -1516,17 +1516,19 @@ async function checkSpectatorReading(firstPage, secondPage, spectatorPage, optio
     offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1
   });
   let offlineGraves;
-  await setOffline(true);
-  try {
-    await waitForPage(cdp, spectatorPage, visibleExpression('#watchStale'), 'spectator keeps the last public snapshot while offline', timeoutMs);
-    offlineGraves = await evaluate(cdp, spectatorPage, pilePosition);
-    assert.deepEqual(offlineGraves.open, initialGraves.open);
-    assert.equal(offlineGraves.card, initialGraves.card);
-    assert.ok(Math.abs(offlineGraves.top - initialGraves.top) <= 1, 'The offline notice moved the open grave');
-    await endTurn(cdp, firstPage, timeoutMs);
-  } finally {
-    await setOffline(false);
-  }
+  const pageGrowth = await checkGrowingReport(secondPage, timeoutMs, async () => {
+    await setOffline(true);
+    try {
+      await waitForPage(cdp, spectatorPage, visibleExpression('#watchStale'), 'spectator keeps the last public snapshot while offline', timeoutMs);
+      offlineGraves = await evaluate(cdp, spectatorPage, pilePosition);
+      assert.deepEqual(offlineGraves.open, initialGraves.open);
+      assert.equal(offlineGraves.card, initialGraves.card);
+      assert.ok(Math.abs(offlineGraves.top - initialGraves.top) <= 1, 'The offline notice moved the open grave');
+      await endTurn(cdp, firstPage, timeoutMs);
+    } finally {
+      await setOffline(false);
+    }
+  });
   await waitForPage(cdp, spectatorPage, textMatchExpression('#watchPhase', `${SECOND_PLAYER.name}的回合`), 'spectator catches up with the turn that ended while offline', timeoutMs);
   const updatedGraves = await evaluate(cdp, spectatorPage, pilePosition);
   assert.deepEqual(updatedGraves.open, initialGraves.open);
@@ -1621,7 +1623,54 @@ async function checkSpectatorReading(firstPage, secondPage, spectatorPage, optio
   await chooseReport('.public-report [data-game]', '1');
   await waitForPage(cdp, spectatorPage, textMatchExpression('.public-report [data-page]', '1 / 2 页'), 'previous duel has two pages to read', timeoutMs);
   const compactReport = await checkCompactReport(spectatorPage, options, roomCode);
-  return { initialGraves, offlineGraves, updatedGraves, initialReport, reconnectedReport, afterRematch, nextReport, nextGraves, reportEntryVisible, openedOfflineReport, compactReport };
+  return { initialGraves, offlineGraves, updatedGraves, initialReport, reconnectedReport, afterRematch, nextReport, nextGraves, reportEntryVisible, openedOfflineReport, compactReport, pageGrowth };
+}
+
+async function checkGrowingReport(page, timeoutMs, advanceDuel) {
+  await page.cdp.send('Emulation.clearDeviceMetricsOverride');
+  await click(cdp, page, '#logToggle');
+  await click(cdp, page, '#eventLog [data-public-report]');
+  const report = '.public-report';
+  const list = `${report} [data-entries]`;
+  const reportPage = `${report} [data-page]`;
+  const refresh = `${report} [data-refresh]`;
+  await waitForPage(cdp, page, textMatchExpression(reportPage, '1 / 1 页 · 50 条'), 'live report is one full page', timeoutMs);
+  await advanceDuel();
+  await waitForPage(cdp, page, textMatchExpression('#turnLabel', '你的回合'), 'new live turn is recorded', timeoutMs);
+  assert.equal(await evaluate(cdp, page, textMatchExpression(reportPage, '1 / 1 页 · 50 条')), true, 'Live update changed the open report before the reader requested it');
+  await click(cdp, page, `${report} [data-last]`);
+  await waitForPage(cdp, page, textMatchExpression(reportPage, '2 / 2 页'), 'latest page opens directly from the previously known last page', timeoutMs);
+  const latestEntry = await evaluate(cdp, page, `document.querySelector('${list} li').value`);
+  assert.equal(latestEntry, 51);
+  await click(cdp, page, `${report} [data-first]`);
+  await waitForPage(cdp, page, textMatchExpression(reportPage, '1 / 2 页'), 'back to read the first page', timeoutMs);
+
+  await evaluate(cdp, page, `(() => {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (payload) {
+      if (JSON.parse(payload).type !== ${JSON.stringify(DuelClientMessage.publicHistory)}) return send.call(this, payload);
+      WebSocket.prototype.send = send;
+      window.releaseReportRefresh = () => { delete window.releaseReportRefresh; send.call(this, payload); };
+    };
+  })()`);
+  await click(cdp, page, refresh);
+  await waitForPage(cdp, page, `typeof window.releaseReportRefresh === 'function'`, 'refresh request is held while the reader scrolls', timeoutMs);
+  await wheelToScrollEdge(cdp, page, list, 'end', timeoutMs);
+  const readingPosition = `(() => {
+    const list = document.querySelector('${list}');
+    const top = list.getBoundingClientRect().top;
+    const row = [...list.children].find(entry => entry.getBoundingClientRect().bottom > top);
+    return { entry: row.value, offset: row.getBoundingClientRect().top - top, scroll: list.scrollTop };
+  })()`;
+  const whilePending = await evaluate(cdp, page, readingPosition);
+  await evaluate(cdp, page, `window.releaseReportRefresh()`);
+  await waitForPage(cdp, page, `!document.querySelector('${refresh}').disabled`, 'refresh after scrolling has completed', timeoutMs);
+  const afterRefresh = await evaluate(cdp, page, readingPosition);
+  assert.equal(afterRefresh.entry, whilePending.entry, 'Refresh returned the reader to an earlier record');
+  assert.ok(Math.abs(afterRefresh.offset - whilePending.offset) <= 1, 'Refresh moved the record within the reading pane');
+  await click(cdp, page, `${report} [data-close]`);
+  await click(cdp, page, '#eventLogClose');
+  return { latestEntry, whilePending, afterRefresh };
 }
 
 async function checkCompactReport(page, { timeoutMs, artifactDir }, roomCode) {
