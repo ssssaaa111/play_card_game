@@ -1,6 +1,6 @@
 import { OnlineDuelClient } from "./online-duel-client.js?v=20261114-network-recovery-1";
 import { installOnlineLifecycle } from "./online-lifecycle.js?v=20261114-network-recovery-1";
-import { installPublicReport } from "./public-report.js?v=20261202-reading-position-1";
+import { installPublicReport } from "./public-report.js?v=20261203-report-reconnect-1";
 import { OnlineAuthClient } from "./online-auth-client.js?v=20261114-network-recovery-1";
 import { monsterAssets } from "./data.js";
 import { spectatorCard, spectatorChain, spectatorName, spectatorStatus, spectatorTimeline } from "./spectator-ui.js?v=20261202-spectator-chain-1";

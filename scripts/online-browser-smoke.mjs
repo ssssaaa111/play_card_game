@@ -1512,8 +1512,22 @@ async function checkSpectatorReading(firstPage, secondPage, spectatorPage, optio
   })()`;
   const initialGraves = await evaluate(cdp, spectatorPage, pilePosition);
   assert.ok(initialGraves.card && initialGraves.open.every(Boolean));
-  await endTurn(cdp, firstPage, timeoutMs);
-  await waitForPage(cdp, spectatorPage, textMatchExpression('#watchPhase', `${SECOND_PLAYER.name}的回合`), 'spectator receives a live turn update', timeoutMs);
+  const setOffline = offline => spectatorPage.cdp.send('Network.emulateNetworkConditions', {
+    offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1
+  });
+  let offlineGraves;
+  await setOffline(true);
+  try {
+    await waitForPage(cdp, spectatorPage, visibleExpression('#watchStale'), 'spectator keeps the last public snapshot while offline', timeoutMs);
+    offlineGraves = await evaluate(cdp, spectatorPage, pilePosition);
+    assert.deepEqual(offlineGraves.open, initialGraves.open);
+    assert.equal(offlineGraves.card, initialGraves.card);
+    assert.ok(Math.abs(offlineGraves.top - initialGraves.top) <= 1, 'The offline notice moved the open grave');
+    await endTurn(cdp, firstPage, timeoutMs);
+  } finally {
+    await setOffline(false);
+  }
+  await waitForPage(cdp, spectatorPage, textMatchExpression('#watchPhase', `${SECOND_PLAYER.name}的回合`), 'spectator catches up with the turn that ended while offline', timeoutMs);
   const updatedGraves = await evaluate(cdp, spectatorPage, pilePosition);
   assert.deepEqual(updatedGraves.open, initialGraves.open);
   assert.equal(updatedGraves.card, initialGraves.card);
@@ -1540,6 +1554,23 @@ async function checkSpectatorReading(firstPage, secondPage, spectatorPage, optio
   })()`;
   const initialReport = await evaluate(cdp, spectatorPage, reportPosition);
   assert.ok(initialReport.scroll > 0 && initialReport.entry);
+
+  // Close the spectator's real socket before sending the next report query.
+  await evaluate(cdp, spectatorPage, `(() => {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (payload) {
+      if (JSON.parse(payload).type !== ${JSON.stringify(DuelClientMessage.publicHistory)}) return send.call(this, payload);
+      WebSocket.prototype.send = send;
+      this.close();
+    };
+  })()`);
+  await chooseReport('.public-report [data-turn]', '2');
+  await waitForPage(cdp, spectatorPage, textMatchExpression('.public-report [data-status]', '连接已恢复'), 'report reconnects after an interrupted filter change', timeoutMs);
+  const reconnectedReport = await evaluate(cdp, spectatorPage, reportPosition);
+  assert.deepEqual(reconnectedReport, initialReport, 'The attempted filter change replaced the report selection or reading position during reconnect');
+  await click(cdp, spectatorPage, '.public-report [data-refresh]');
+  await waitForPage(cdp, spectatorPage, textMatchExpression('.public-report [data-status]', '进行中'), 'report refreshes the recovered filter', timeoutMs);
+  assert.deepEqual(await evaluate(cdp, spectatorPage, reportPosition), initialReport);
 
   await Promise.all([firstPage, secondPage].map(page => page.cdp.send('Emulation.clearDeviceMetricsOverride')));
   await doubleClickText(cdp, secondPage, '#hand .card.action-ready', '铁壁守卫');
@@ -1573,7 +1604,21 @@ async function checkSpectatorReading(firstPage, secondPage, spectatorPage, optio
   })()`, 'closing report returns focus to the visible spectator entry', timeoutMs);
   const nextGraves = await evaluate(cdp, spectatorPage, `[...document.querySelectorAll('${pileSelector}')].map(pile => ({ open: pile.open, cards: pile.querySelectorAll('button').length }))`);
   assert.deepEqual(nextGraves, [{ open: true, cards: 0 }, { open: true, cards: 0 }], 'Rematch closed the graves or displayed cards from the previous duel');
-  return { initialGraves, updatedGraves, initialReport, afterRematch, nextReport, nextGraves, reportEntryVisible };
+
+  await setOffline(true);
+  try {
+    await waitForPage(cdp, spectatorPage, visibleExpression('#watchStale'), 'spectator loses the connection before opening the report', timeoutMs);
+    await click(cdp, spectatorPage, '#watchBoard [data-public-report]');
+    await waitForPage(cdp, spectatorPage, textMatchExpression('.public-report [data-status]', '连接中断'), 'report opened offline waits for the connection', timeoutMs);
+    assert.equal(await evaluate(cdp, spectatorPage, `document.querySelector('.public-report [data-refresh]').disabled`), true);
+  } finally {
+    await setOffline(false);
+  }
+  await click(cdp, spectatorPage, '.public-report [data-refresh]');
+  await waitForPage(cdp, spectatorPage, textMatchExpression('.public-report [data-status]', '第 2 局'), 'report opened offline loads without reopening', timeoutMs);
+  const openedOfflineReport = await evaluate(cdp, spectatorPage, reportPosition);
+  assert.deepEqual(openedOfflineReport, nextReport);
+  return { initialGraves, offlineGraves, updatedGraves, initialReport, reconnectedReport, afterRematch, nextReport, nextGraves, reportEntryVisible, openedOfflineReport };
 }
 
 async function exerciseLongChain(firstPage, secondPage, spectatorPage, options, roomCode) {
