@@ -15,12 +15,13 @@ export function installPublicReport(client) {
   dialog.setAttribute("aria-labelledby", "publicReportTitle");
   dialog.innerHTML = `<header><h2 id="publicReportTitle">完整公开战报</h2><button type="button" data-close>关闭战报</button></header>
     <p class="report-note">仅公开行动，不含手牌和牌序。按需读取，不会暂停正在进行的对局。房间过期前可查阅，请及时导出留存。</p>
-    <div class="report-controls"><label><span>对局</span><select data-game aria-label="战报对局"></select></label><label><span>回合</span><select data-turn aria-label="战报回合"></select></label><button type="button" data-refresh>刷新战报</button><button type="button" data-export>导出本局文本</button></div>
-    <div><p data-status role="status"></p><p data-error role="alert"></p></div>
+    <div class="report-controls"><label><span>对局</span><select data-game aria-label="战报对局"></select></label><label><span>回合</span><select data-turn aria-label="战报回合"></select></label><button type="button" data-refresh>刷新战报</button><button type="button" data-export>导出整局文本</button></div>
+    <div><div class="report-messages"><p data-status role="status"></p><p data-export-status role="status"></p></div><p data-error role="alert"></p></div>
     <ol data-entries tabindex="0" aria-label="公开行动记录"></ol>
     <footer><button type="button" data-first>开局</button><button type="button" data-prev>上一页</button><span data-page></span><button type="button" data-next>下一页</button><button type="button" data-last>最新页</button></footer>`;
   document.body.append(dialog);
   const el = Object.fromEntries(["close", "game", "turn", "refresh", "export", "status", "error", "entries", "first", "prev", "next", "last", "page"].map((id) => [id, dialog.querySelector(`[data-${id}]`)]));
+  const exportStatus = dialog.querySelector("[data-export-status]");
   let data = null, loadedTurn = 0, room = null, pending = false, generation = 0, opener = null, stale = false;
   const controls = () => {
     const connected = !stale && client.socket?.readyState === 1;
@@ -44,6 +45,7 @@ export function installPublicReport(client) {
   }
   function showDisconnected() {
     restoreSelection();
+    exportStatus.textContent = "";
     el.error.textContent = "";
     el.status.textContent = data ? "连接中断，保留已读取的公开战报。" : "连接中断，恢复后可读取公开战报。";
     controls();
@@ -63,6 +65,7 @@ export function installPublicReport(client) {
     const keepIfSamePage = keepPosition || fromPagination === el.last;
     pending = true; controls();
     if (!keepIfSamePage || !data) {
+      exportStatus.textContent = "";
       el.error.textContent = "";
       el.status.textContent = "正在读取公开战报…";
     }
@@ -71,6 +74,7 @@ export function installPublicReport(client) {
       const next = await client.publicHistory({ ...(duelNumber ? { duelNumber } : {}), page, turn });
       if (version !== generation || !dialog.open || next.roomCode !== room) return;
       const position = keepIfSamePage && data?.page === next.page ? readingPosition() : null;
+      exportStatus.textContent = "";
       data = next; loadedTurn = turn;
       options(el.game, data.duels.map((id) => [id, `第 ${id} 局`]), data.duelNumber);
       offerCurrentDuel(client.view);
@@ -94,6 +98,7 @@ export function installPublicReport(client) {
     } catch (error) {
       if (version === generation) {
         restoreSelection();
+        exportStatus.textContent = "";
         el.error.textContent = error.message;
         el.status.textContent = "读取未成功，可刷新重试。";
       }
@@ -110,7 +115,7 @@ export function installPublicReport(client) {
     const trigger = event.target.closest?.("[data-public-report]");
     if (!trigger || !client.view?.duelNumber) return;
     opener = trigger; room = client.view.roomCode; data = null; generation += 1; pending = false;
-    el.entries.replaceChildren(); el.error.textContent = ""; el.page.textContent = "";
+    el.entries.replaceChildren(); el.error.textContent = ""; el.page.textContent = ""; exportStatus.textContent = "";
     options(el.game, [], ""); options(el.turn, [[0, "全部回合"]], 0);
     if (!dialog.open) dialog.showModal();
     if (stale || client.socket?.readyState !== 1) {
@@ -138,7 +143,7 @@ export function installPublicReport(client) {
   el.export.addEventListener("click", async () => {
     if (pending || !data) return;
     const version = generation, duelNumber = data.duelNumber;
-    pending = true; controls(); el.error.textContent = ""; el.status.textContent = "正在准备本局全部公开记录…";
+    pending = true; controls(); el.error.textContent = ""; exportStatus.textContent = "正在准备整局公开战报…";
     try {
       const first = await client.publicHistory({ duelNumber, page: 0 });
       const entries = [...first.entries];
@@ -150,8 +155,13 @@ export function installPublicReport(client) {
       const url = URL.createObjectURL(new Blob(["\uFEFF", reportText(first, entries)], { type: "text/plain;charset=utf-8" }));
       const link = document.createElement("a"); link.href = url; link.download = `star-duel-${first.roomCode}-game-${duelNumber}-public.txt`;
       link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-      el.status.textContent = `已导出第 ${duelNumber} 局全部 ${entries.length} 条公开记录${first.partial ? "（旧房间部分记录）" : ""}。`;
-    } catch (error) { if (version === generation) el.error.textContent = error.message; }
+      exportStatus.textContent = `已导出第 ${duelNumber} 局全部 ${entries.length} 条公开记录${first.partial ? "（旧房间部分记录）" : ""}。`;
+    } catch (error) {
+      if (version === generation) {
+        exportStatus.textContent = "";
+        el.error.textContent = error.message;
+      }
+    }
     finally {
       if (version === generation) {
         pending = false; controls();

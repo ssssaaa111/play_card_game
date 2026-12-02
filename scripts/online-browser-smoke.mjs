@@ -1586,6 +1586,8 @@ async function checkSpectatorReading(firstPage, secondPage, spectatorPage, optio
   const filteredRefresh = await evaluate(cdp, spectatorPage, reportPosition);
   assert.deepEqual(filteredRefresh, initialReport, 'A summon in another turn changed the filtered page or reading position');
   assert.equal(await evaluate(cdp, spectatorPage, lastPageDisabled), true);
+  const filteredExport = await checkFilteredReportExport(spectatorPage, options, roomCode);
+  assert.deepEqual(await evaluate(cdp, spectatorPage, reportPosition), filteredRefresh);
   await click(cdp, firstPage, '#onlineToolsToggle');
   await click(cdp, firstPage, '#forfeitButton');
   await click(cdp, firstPage, '#forfeitConfirm');
@@ -1631,7 +1633,7 @@ async function checkSpectatorReading(firstPage, secondPage, spectatorPage, optio
   await chooseReport('.public-report [data-game]', '1');
   await waitForPage(cdp, spectatorPage, textMatchExpression('.public-report [data-page]', '1 / 2 页'), 'previous duel has two pages to read', timeoutMs);
   const compactReport = await checkCompactReport(spectatorPage, options, roomCode);
-  return { initialGraves, offlineGraves, updatedGraves, initialReport, reconnectedReport, filteredRefresh, afterRematch, nextReport, nextGraves, reportEntryVisible, openedOfflineReport, compactReport, pageGrowth };
+  return { initialGraves, offlineGraves, updatedGraves, initialReport, reconnectedReport, filteredRefresh, filteredExport, afterRematch, nextReport, nextGraves, reportEntryVisible, openedOfflineReport, compactReport, pageGrowth };
 }
 
 async function checkGrowingReport(page, timeoutMs, advanceDuel) {
@@ -1686,6 +1688,47 @@ async function checkGrowingReport(page, timeoutMs, advanceDuel) {
   return { latestEntry, samePagePosition, whilePending, afterRefresh };
 }
 
+async function downloadPublicReport(page, { timeoutMs, artifactDir }, roomCode, total) {
+  await mkdir(artifactDir, { recursive: true });
+  await page.cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: artifactDir });
+  await click(cdp, page, '.public-report [data-export]');
+  await waitForPage(cdp, page, textMatchExpression('.public-report [data-export-status]', `全部 ${total} 条公开记录`), 'complete public report download status', timeoutMs);
+  const downloadPath = path.join(artifactDir, `star-duel-${roomCode}-game-1-public.txt`);
+  const report = await waitFor(() => readFile(downloadPath, 'utf8'), 'downloaded public report text', timeoutMs);
+  assert.ok(report.startsWith('\uFEFF星魂决斗 · 公开战报'));
+  const records = [...report.matchAll(/^#(\d+) · 第 (\d+) 回合/gm)];
+  assert.deepEqual(records.map(match => Number(match[1])), Array.from({ length: total }, (_, index) => index + 1));
+  return { downloadPath, turns: [...new Set(records.map(match => Number(match[2])))] };
+}
+
+async function checkFilteredReportExport(page, options, roomCode) {
+  const { timeoutMs } = options;
+  const listSelector = '.public-report [data-entries]';
+  const resize = async (width, height) => {
+    await page.cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    await waitForPage(cdp, page, `innerWidth === ${width} && innerHeight === ${height}`, 'filtered report viewport is ready', timeoutMs);
+    await wheelToScrollEdge(cdp, page, listSelector, 'end', timeoutMs);
+  };
+  await resize(451, 320);
+  const position = `(() => {
+    const dialog = document.querySelector('.public-report');
+    const list = dialog.querySelector('[data-entries]');
+    const top = list.getBoundingClientRect().top;
+    const first = [...list.children].find(row => row.getBoundingClientRect().bottom > top);
+    return { turn: dialog.querySelector('[data-turn]').value, page: dialog.querySelector('[data-page]').textContent,
+      listHeight: list.clientHeight, scroll: list.scrollTop, record: first.value, offset: first.getBoundingClientRect().top - top };
+  })()`;
+  const before = await evaluate(cdp, page, position);
+  assert.equal(await evaluate(cdp, page, `document.querySelector('.public-report [data-export]').textContent`), '导出整局文本');
+  const { downloadPath, turns } = await downloadPublicReport(page, { ...options, artifactDir: path.join(options.artifactDir, 'filtered-export') }, roomCode, 55);
+  assert.deepEqual(turns, [1, 2, 3, 4], 'Export must include public records from turns outside the third-turn filter');
+  const after = await evaluate(cdp, page, position);
+  assert.deepEqual(after, before, 'Export changed the filtered report layout or reading position');
+  assert.equal(await evaluate(cdp, page, `document.activeElement.matches('.public-report [data-export]')`), true);
+  await resize(320, 568);
+  return { before, after, downloadedEntries: 55, turns, downloadPath };
+}
+
 async function checkCompactReport(page, { timeoutMs, artifactDir }, roomCode) {
   const layouts = [];
   for (const width of [568, 480]) {
@@ -1719,13 +1762,7 @@ async function checkCompactReport(page, { timeoutMs, artifactDir }, roomCode) {
   await wheelToScrollEdge(cdp, page, listSelector, 'end', timeoutMs);
   const beforeExport = await evaluate(cdp, page, listState);
 
-  await page.cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: artifactDir });
-  await click(cdp, page, '.public-report [data-export]');
-  await waitForPage(cdp, page, textMatchExpression('.public-report [data-status]', `全部 ${nextPage.last} 条公开记录`), 'complete public report download status', timeoutMs);
-  const downloadPath = path.join(artifactDir, `star-duel-${roomCode}-game-1-public.txt`);
-  const report = await waitFor(() => readFile(downloadPath, 'utf8'), 'downloaded public report text', timeoutMs);
-  assert.ok(report.startsWith('\uFEFF星魂决斗 · 公开战报'));
-  assert.deepEqual([...report.matchAll(/^#(\d+) · /gm)].map(match => Number(match[1])), Array.from({ length: nextPage.last }, (_, index) => index + 1));
+  const { downloadPath } = await downloadPublicReport(page, { timeoutMs, artifactDir }, roomCode, nextPage.last);
   assert.deepEqual(await evaluate(cdp, page, listState), { ...beforeExport, focused: false }, 'Export moved the report off the current page or reading position');
   const exportFocused = await evaluate(cdp, page, `document.activeElement.matches('.public-report [data-export]')`);
   assert.equal(exportFocused, true, 'Export did not return focus to its button');
