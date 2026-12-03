@@ -2190,6 +2190,13 @@ async function exerciseChainRhythm(firstPage, secondPage, spectatorPage, options
     { page: secondPage, width: 480, panel: '#playerPanel', title: '决斗败北', resultLp: '#resultSelfLp', self: SECOND_PLAYER, rival: FIRST_PLAYER }
   ];
   await Promise.all(compactViews.map(({ page, width }) => page.cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 320, deviceScaleFactor: 1, mobile: false })));
+  await spectatorPage.cdp.send('Emulation.setDeviceMetricsOverride', { width: 480, height: 320, deviceScaleFactor: 1, mobile: false });
+  const spectatorMatchState = `(() => ({
+    viewport: [innerWidth, innerHeight], phase: document.querySelector('#watchPhase').textContent,
+    series: document.querySelector('#watchSeries').textContent,
+    lp: ['p1', 'p2'].map(seat => document.querySelector('.watch-player[data-seat="' + seat + '"] .watch-lp').textContent),
+    oldChainVisible: !document.querySelector('#watchChainPanel').hidden
+  }))()`;
   const compactHits = [];
   for (const lp of [600, 0]) {
     await nextRound();
@@ -2221,6 +2228,10 @@ async function exerciseChainRhythm(firstPage, secondPage, spectatorPage, options
   }
   const [compactLifeImpact, compactLethalImpact] = compactHits;
   await waitForPage(cdp, spectatorPage, textMatchExpression('#watchPhase', `${FIRST_PLAYER.name}获胜`), 'spectator sees the same winner', options.timeoutMs);
+  const spectatorResult = await evaluate(cdp, spectatorPage, spectatorMatchState);
+  assert.deepEqual(spectatorResult.viewport, [480, 320]);
+  assert.deepEqual(spectatorResult.lp, ['4000 LP', '0 LP']);
+  assert.match(spectatorResult.series, /第 1 局 · .* 1 : 0 /);
   const compactFinalResults = await Promise.all(compactViews.map(async ({ page, width, title, resultLp, self, rival }) => {
     await waitForPage(cdp, page, visibleExpression('#onlineResult[open]'), 'lethal hit finishes before result', options.timeoutMs);
     const result = await evaluate(cdp, page, `({
@@ -2265,7 +2276,26 @@ async function exerciseChainRhythm(firstPage, secondPage, spectatorPage, options
     await writeFile(screenshotPath, Buffer.from((await page.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })).data, 'base64'));
     return { width, summary, screenshotPath };
   }));
+  assert.equal(await evaluate(cdp, secondPage, `document.activeElement.id`), 'resultReview', 'The waiting rematch left focus outside the result');
+  assert.deepEqual(await evaluate(cdp, spectatorPage, spectatorMatchState), spectatorResult, 'One player agreeing to rematch changed the spectator result');
+  await click(cdp, secondPage, '#resultReview');
+  await click(cdp, secondPage, '#resultReopenButton');
+  assert.equal(await evaluate(cdp, secondPage, `document.activeElement.id`), 'resultReview', 'Reopening a waiting result focused the disabled rematch button');
+  await firstPage.cdp.send('Emulation.setDeviceMetricsOverride', { width: 480, height: 320, deviceScaleFactor: 1, mobile: false });
   await click(cdp, firstPage, '#resultRematch');
+  const rematchPlayers = await Promise.all([firstPage, secondPage].map(page => waitForPage(cdp, page, `(() => {
+    if (innerWidth !== 480 || !document.querySelector('#viewerSeatLabel').textContent.includes('第 2 局')) return null;
+    return { lp: ['#playerPanel', '#aiPanel'].map(selector => document.querySelector(selector + ' .life-value').textContent),
+      oldResultCleared: !document.querySelector('#onlineResult').open && document.querySelector('#resultReopenButton').hidden,
+      turn: document.querySelector('#turnLabel').textContent };
+  })()`, 'second duel replaces both compact player results', options.timeoutMs)));
+  assert.deepEqual(rematchPlayers, ['对手回合', '你的回合'].map(turn => ({ lp: ['4000 / 4000', '4000 / 4000'], oldResultCleared: true, turn })));
+  await waitForPage(cdp, spectatorPage, textMatchExpression('#watchSeries', '第 2 局'), 'spectator sees the round change after the second acceptance', options.timeoutMs);
+  const spectatorRematch = await evaluate(cdp, spectatorPage, spectatorMatchState);
+  assert.match(spectatorRematch.series, /第 2 局 · .* 1 : 0 /);
+  assert.match(spectatorRematch.phase, new RegExp(`^${SECOND_PLAYER.name}的回合`));
+  assert.deepEqual(spectatorRematch.lp, ['4000 LP', '4000 LP']);
+  assert.equal(spectatorRematch.oldChainVisible, false);
   await Promise.all(compactViews.map(({ page }) => page.cdp.send('Emulation.clearDeviceMetricsOverride')));
   await waitForPage(cdp, secondPage, textMatchExpression('#turnLabel', '你的回合'), 'timeout rematch defender setup', options.timeoutMs);
   await play(secondPage, 'mirror-snare');
@@ -2295,7 +2325,7 @@ async function exerciseChainRhythm(firstPage, secondPage, spectatorPage, options
   })`);
   assert.ok(Object.values(detailTimeout).every(Boolean), `Expired chain card inspector did not return to the settled duel: ${JSON.stringify(detailTimeout)}`);
   assert.match(await evaluate(cdp, secondPage, `document.querySelector('#playerPanel').textContent`), /4000 \/ 4000/);
-  await writeFile(path.join(options.artifactDir, `online-chain-rhythm-${roomCode}.json`), `${JSON.stringify({ roomCode, histories, playbackControls, responseDecisions, compactLifeImpact, compactLethalImpact, compactFinalResults, compactRematch, detailTimeout, responseDecisionLabels: true, rapidCommands: true, spectatorSynced: true, replayDidNotRepeatDamage: true, lethalResultWaited: true }, null, 2)}\n`);
+  await writeFile(path.join(options.artifactDir, `online-chain-rhythm-${roomCode}.json`), `${JSON.stringify({ roomCode, histories, playbackControls, responseDecisions, compactLifeImpact, compactLethalImpact, compactFinalResults, compactRematch, spectatorResult, rematchPlayers, spectatorRematch, detailTimeout, responseDecisionLabels: true, rapidCommands: true, spectatorSynced: true, replayDidNotRepeatDamage: true, lethalResultWaited: true }, null, 2)}\n`);
   console.log(`online-chain-rhythm-smoke passed (${roomCode}, four links, response priority, detail timeout, damage, replay, lethal result, spectator)`);
 }
 
@@ -3362,6 +3392,7 @@ try {
   await reloadPage(cdp, secondPage, options.timeoutMs);
   await waitForPage(cdp, secondPage, visibleExpression("#onlineResult[open]"), "result restored after refresh", options.timeoutMs);
   assert.equal(await evaluate(cdp, secondPage, `document.querySelector("#resultRematch")?.disabled`), true, "Refresh lost an accepted rematch");
+  assert.equal(await evaluate(cdp, secondPage, `document.activeElement.id`), 'resultReview', 'Restoring an accepted rematch should focus the available review action');
   assert.match(await evaluate(cdp, secondPage, `document.querySelector("#resultRematchStatus")?.textContent || ""`), /你已接受再战/);
   await click(cdp, firstPage, "#resultRematch");
   await Promise.all([
