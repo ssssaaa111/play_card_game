@@ -7200,6 +7200,31 @@ button.chain-stack-card:focus-visible {
   gap: 10px;
 }
 
+.deck-editor-backup-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.deck-editor-backup-controls .btn {
+  min-height: 44px;
+}
+
+.deck-editor-backup-status {
+  color: #8ee7e7;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.deck-editor-backup-status:empty {
+  position: absolute;
+}
+
+.deck-editor-backup-status[data-error] {
+  color: #ff9faf;
+}
+
 .deck-editor-preset-import {
   display: inline-flex;
   align-items: center;
@@ -7443,7 +7468,7 @@ button.chain-stack-card:focus-visible {
     min-width: 0;
   }
 
-  .deck-editor-preset-import > span {
+  .deck-editor-preset-import > label {
     grid-column: 1 / -1;
   }
 
