@@ -4,6 +4,7 @@ import { cloneCardById } from './deck.js';
 import { projectMachineStateFromEvents } from './game-engine.js';
 import { selectionStateSnapshot } from './selection-state.js';
 import { campaignDefinitions } from './campaign.js';
+import { readCustomDecks, serializeCustomDeckBackup } from './custom-decks.js';
 import { deckPresets, library } from './data.js';
 import { evaluateScenarioObjectives } from './scenario-triggers.js';
 
@@ -9321,7 +9322,7 @@ async function runCustomDeckEditorSmoke(ctx, smokeName = "custom-deck-editor-bas
     }
   }
   const toolbar = ctx.els.deckEditorModal.querySelector(".deck-editor-toolbar").getBoundingClientRect();
-  for (const control of [ctx.els.deckEditorPresetSelect, ctx.els.deckEditorImportPreset, ctx.els.deckEditorName]) {
+  for (const control of [ctx.els.deckEditorPresetSelect, ctx.els.deckEditorImportPreset, ctx.els.deckEditorImportBackup, ctx.els.deckEditorExportBackup, ctx.els.deckEditorName]) {
     const bounds = control.getBoundingClientRect();
     if (bounds.left < toolbar.left || bounds.right > toolbar.right) {
       throw new Error(`${smokeName}: ${control.id} must fit inside the toolbar`);
@@ -9405,6 +9406,47 @@ async function runCustomDeckEditorSmoke(ctx, smokeName = "custom-deck-editor-bas
   }
   if (!(ctx.els.preDuelDeckCount?.textContent || "").includes(`${presetSize} 张`)) {
     throw new Error(`${smokeName}: pre-duel preview should show the custom deck size`);
+  }
+  const savedDecks = readCustomDecks();
+  const original = savedDecks.find((deck) => deck.id === ctx.state.deckPreset);
+  const { deckEditorBackupFile, deckEditorBackupStatus, deckEditorExportBackup } = ctx.els;
+  if (deckEditorExportBackup.disabled) throw new Error(`${smokeName}: saved deck should be exportable`);
+  let download;
+  const clickAnchor = HTMLAnchorElement.prototype.click;
+  try {
+    HTMLAnchorElement.prototype.click = function () {
+      download = { href: this.href, filename: this.download };
+    };
+    clickSmokeElement(deckEditorExportBackup, `${smokeName}: export saved deck`);
+  } finally {
+    HTMLAnchorElement.prototype.click = clickAnchor;
+  }
+  if (!download?.filename.endsWith(".json") || !download.href.startsWith("blob:")) {
+    throw new Error(`${smokeName}: export must download a JSON file`);
+  }
+  const backupText = await (await fetch(download.href)).text();
+  const chooseBackup = (text) => {
+    const files = new DataTransfer();
+    files.items.add(new File([text], "deck.json", { type: "application/json" }));
+    deckEditorBackupFile.files = files.files;
+    deckEditorBackupFile.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  chooseBackup(serializeCustomDeckBackup({ name: "损坏备份", ids: ["missing-card", ...original.ids.slice(1)] }));
+  await waitForSmoke(() => deckEditorBackupStatus.textContent.includes('第 1 项找不到卡牌 ID "missing-card"'), `${smokeName}: show specific import error`);
+  if (ctx.els.deckEditorName.value !== original.name || ctx.els.deckEditorDelete.disabled) {
+    throw new Error(`${smokeName}: invalid backup must leave the selected draft intact`);
+  }
+  chooseBackup(backupText);
+  await waitForSmoke(() => deckEditorBackupStatus.textContent.includes("已载入"), `${smokeName}: retry with valid backup`);
+  if (readCustomDecks().length !== savedDecks.length || !ctx.els.deckEditorDelete.disabled || ctx.els.deckEditorSave.disabled) {
+    throw new Error(`${smokeName}: import must stage a new draft before saving`);
+  }
+  clickSmokeElement(ctx.els.deckEditorSave, `${smokeName}: save imported deck`);
+  const restoredDecks = readCustomDecks();
+  const restored = restoredDecks.find((deck) => deck.id === ctx.state.deckPreset);
+  if (restoredDecks.length !== savedDecks.length + 1 || !restored || restored.id === original.id || restored.name !== original.name ||
+    JSON.stringify(restored.ids) !== JSON.stringify(original.ids)) {
+    throw new Error(`${smokeName}: same-name import must keep both versions and preserve card order`);
   }
   clickSmokeElement(ctx.els.deckEditorClose, `${smokeName}: close deck editor`);
   await waitForSmoke(

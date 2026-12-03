@@ -84,12 +84,15 @@ import { evaluateScenarioObjectives, scenarioTriggerProgress } from './scenario-
 import {
   createCustomDeck,
   deckDefinitionMap,
+  normalizeDeckName,
+  parseCustomDeckBackup,
   readCustomDecks,
   removeCustomDeck,
+  serializeCustomDeckBackup,
   upsertCustomDeck
-} from './custom-decks.js';
+} from './custom-decks.js?v=20261204-deck-backup-1';
 import { buildDeckEditorView } from './deck-editor.js?v=20261107-deck-search-1';
-import { bindDeckEditorEvents, renderDeckEditor } from './deck-editor-renderer.js?v=20261107-deck-search-1';
+import { bindDeckEditorEvents, renderDeckEditor } from './deck-editor-renderer.js?v=20261204-deck-backup-1';
 import { aceLine, duelistLabel, duelistName, lineFor } from './duelist-lines.js';
 import {
   afterAttackBackrowDestroyedText,
@@ -216,7 +219,7 @@ import {
   syncSetupControlValues
 } from './setup-renderer.js';
 import { renderCombatHud } from './hud-renderer.js';
-import { clearTrapResponsePanel, renderTrapResponsePanel } from './trap-response-renderer.js';
+import { clearTrapResponsePanel, renderTrapResponsePanel } from './trap-response-renderer.js?v=20261202-chain-order-1';
 import {
   ACTION_WINDOWS,
   PHASES,
@@ -470,6 +473,10 @@ const els = {
   deckEditorNew: document.querySelector("#deckEditorNew"),
   deckEditorPresetSelect: document.querySelector("#deckEditorPresetSelect"),
   deckEditorImportPreset: document.querySelector("#deckEditorImportPreset"),
+  deckEditorImportBackup: document.querySelector("#deckEditorImportBackup"),
+  deckEditorBackupFile: document.querySelector("#deckEditorBackupFile"),
+  deckEditorExportBackup: document.querySelector("#deckEditorExportBackup"),
+  deckEditorBackupStatus: document.querySelector("#deckEditorBackupStatus"),
   deckEditorName: document.querySelector("#deckEditorName"),
   deckEditorSize: document.querySelector("#deckEditorSize"),
   deckEditorValidation: document.querySelector("#deckEditorValidation"),
@@ -731,6 +738,7 @@ const deckEditorState = {
   selectedId: null,
   draftName: "",
   draftIds: [],
+  backupRead: null,
   libraryQuery: "",
   libraryType: "all"
 };
@@ -765,7 +773,23 @@ function openDeckEditor() {
 
 function closeDeckEditor() {
   deckEditorState.open = false;
+  deckEditorState.backupRead = null;
+  setDeckBackupStatus("");
   els.deckEditorModal?.classList.remove("show");
+}
+
+function setDeckBackupStatus(message, error = false) {
+  els.deckEditorBackupStatus.toggleAttribute("data-error", error);
+  els.deckEditorBackupStatus.textContent = message;
+}
+
+function loadDeckEditorDraft(name, ids, selectedId = null) {
+  deckEditorState.selectedId = selectedId;
+  deckEditorState.draftName = name;
+  deckEditorState.draftIds = [...ids];
+  deckEditorState.backupRead = null;
+  setDeckBackupStatus("");
+  renderDeckEditorPanel();
 }
 
 function renderDeckEditorPanel() {
@@ -799,44 +823,72 @@ const deckEditorHandlers = {
   onSelectDeck: (id) => {
     const deck = currentCustomDecks().find((entry) => entry.id === id);
     if (!deck) return;
-    deckEditorState.selectedId = deck.id;
-    deckEditorState.draftName = deck.name;
-    deckEditorState.draftIds = [...deck.ids];
-    renderDeckEditorPanel();
+    loadDeckEditorDraft(deck.name, deck.ids, deck.id);
   },
   onNewDeck: () => {
-    deckEditorState.selectedId = null;
-    deckEditorState.draftName = "";
-    deckEditorState.draftIds = [];
-    renderDeckEditorPanel();
+    loadDeckEditorDraft("", []);
   },
   onImportPreset: (presetId) => {
     const preset = deckPresets[presetId];
     if (!preset) return;
-    deckEditorState.selectedId = null;
-    deckEditorState.draftName = preset.label || "";
-    deckEditorState.draftIds = [...preset.ids];
-    renderDeckEditorPanel();
+    loadDeckEditorDraft(preset.label || "", preset.ids);
+  },
+  onImportBackup: async (file) => {
+    deckEditorState.backupRead = file;
+    setDeckBackupStatus("");
+    const text = await file.text().catch(() => null);
+    if (deckEditorState.backupRead !== file) return;
+    deckEditorState.backupRead = null;
+    if (text === null) {
+      setDeckBackupStatus("无法读取备份文件，请重新选择。", true);
+      return;
+    }
+    try {
+      const { name, ids } = parseCustomDeckBackup(text);
+      loadDeckEditorDraft(name, ids);
+      setDeckBackupStatus(`已载入 ${ids.length} 张牌。点击「保存卡组」添加到我的卡组。`);
+    } catch (error) {
+      setDeckBackupStatus(error.message, true);
+    }
+  },
+  onExportBackup: () => {
+    const name = normalizeDeckName(deckEditorState.draftName);
+    const text = serializeCustomDeckBackup({ name, ids: deckEditorState.draftIds });
+    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `star-duel-${name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-")}.json`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setDeckBackupStatus(`已开始下载「${name}」的卡组备份。`);
   },
   onAddCard: (id) => {
+    deckEditorState.backupRead = null;
     deckEditorState.draftIds.push(id);
     renderDeckEditorPanel();
   },
   onRemoveCard: (id) => {
+    deckEditorState.backupRead = null;
     const index = deckEditorState.draftIds.lastIndexOf(id);
     if (index >= 0) deckEditorState.draftIds.splice(index, 1);
     renderDeckEditorPanel();
   },
   onNameChange: (name) => {
+    deckEditorState.backupRead = null;
     deckEditorState.draftName = name;
     renderDeckEditorPanel();
   },
   onSave: () => {
+    deckEditorState.backupRead = null;
     const deck = deckEditorState.selectedId
       ? { id: deckEditorState.selectedId, name: deckEditorState.draftName, ids: deckEditorState.draftIds }
       : createCustomDeck(deckEditorState.draftName, deckEditorState.draftIds);
     const saved = upsertCustomDeck(deck);
-    if (!saved) return;
+    if (!saved) {
+      setDeckBackupStatus("无法保存卡组，请检查浏览器存储空间后重试。", true);
+      return;
+    }
+    setDeckBackupStatus("");
     deckEditorState.selectedId = deck.id;
     state.deckPreset = deck.id;
     refreshDeckSelect();
@@ -851,13 +903,10 @@ const deckEditorHandlers = {
     if (state.deckPreset === deckEditorState.selectedId) {
       state.deckPreset = "balanced";
     }
-    deckEditorState.selectedId = null;
-    deckEditorState.draftName = "";
-    deckEditorState.draftIds = [];
+    loadDeckEditorDraft("", []);
     refreshDeckSelect();
     syncSetupControls();
     render();
-    renderDeckEditorPanel();
   },
   onClose: closeDeckEditor
 };

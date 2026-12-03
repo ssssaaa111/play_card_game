@@ -93,7 +93,7 @@ test("online duel page keeps its room, board, and action mounts wired", () => {
   assert.match(app, /hand-renderer\.js\?v=[^"\s]+/);
   assert.match(app, /field-renderer\.js\?v=[^"\s]+/);
   assert.match(app, /online-duel-ui\.js\?v=[^"]+/);
-  assert.match(app, /trap-response-renderer\.js\?v=20261117-response-takeover-1/);
+  assert.match(app, /trap-response-renderer\.js\?v=[^"\s]+/);
   assert.doesNotMatch(app, /from "\.\/online-duel-ui\.js"/);
   assert.match(html, /id="lobbyPanel"/);
   assert.match(html, /id="authPanel"/);
@@ -853,7 +853,7 @@ test("browser smoke runner covers key click regressions", () => {
   assert.match(app, /fusionResultChoices: document\.querySelector\("#fusionResultChoices"\)/);
   assert.match(app, /fusionPreviewDetail: document\.querySelector\("#fusionPreviewDetail"\)/);
   assert.match(app, /chainStack: document\.querySelector\("#chainStack"\)/);
-  assert.match(app, /from '\.\/trap-response-renderer\.js'/);
+  assert.match(app, /from '\.\/trap-response-renderer\.js\?v=[^'\s]+'/);
   assert.match(trapResponseRenderer, /from "\.\/chain-view\.js\?v=20261102-multi-chain-1"/);
   assert.match(app, /from '\.\/setup-renderer\.js'/);
   assert.match(app, /renderSetupPanel\(document, els, \{/);

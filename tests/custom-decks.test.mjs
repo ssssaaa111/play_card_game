@@ -10,10 +10,12 @@ import {
   createCustomDeck,
   deckDefinitionMap,
   isCustomDeckId,
+  parseCustomDeckBackup,
   readCustomDecks,
   removeCustomDeck,
   resolveDeckDefinition,
   sanitizeCustomDeck,
+  serializeCustomDeckBackup,
   upsertCustomDeck,
   validateCustomDeck,
   writeCustomDecks
@@ -91,6 +93,40 @@ test("storage round trip keeps valid decks and drops corrupt entries", () => {
   const loaded = readCustomDecks(storage);
   assert.equal(loaded.length, 2);
   assert.ok(loaded.every((deck) => isCustomDeckId(deck.id)));
+});
+
+test("deck backup preserves Unicode, order and duplicates across separate stores", () => {
+  const source = memoryStorage();
+  const destination = memoryStorage();
+  const ids = [...deckPresets.balanced.ids].reverse();
+  const deck = createCustomDeck("曜锋／星火备份 ✨", ids);
+  upsertCustomDeck(deck, source);
+  const backup = serializeCustomDeckBackup(readCustomDecks(source)[0]);
+  assert.deepEqual(Object.keys(JSON.parse(backup)), ["format", "version", "name", "ids"]);
+
+  const restored = parseCustomDeckBackup(`\uFEFF${backup}`);
+  assert.deepEqual(restored, { name: deck.name, ids });
+  const copy = createCustomDeck(restored.name, restored.ids);
+  assert.notEqual(copy.id, deck.id);
+  upsertCustomDeck(copy, destination);
+  assert.deepEqual(readCustomDecks(destination), [copy]);
+});
+
+test("invalid deck backups identify the version, field, card position or deck rule", () => {
+  const ids = deckPresets.balanced.ids;
+  const valid = JSON.parse(serializeCustomDeckBackup({ name: "迁移测试", ids }));
+  const parse = (patch) => parseCustomDeckBackup(JSON.stringify({ ...valid, ...patch }));
+  assert.throws(() => parseCustomDeckBackup("{"), /不是有效的 JSON/);
+  assert.throws(() => parse({ format: "other" }), /星魂决斗导出/);
+  assert.throws(() => parse({ version: 2 }), /version/);
+  assert.throws(() => parse({ name: "" }), /卡组名（name）/);
+  assert.throws(() => parse({ name: "迁移\n验收" }), /卡组名（name）须为一行/);
+  assert.throws(() => parse({ ids: "ember-drake" }), /牌表（ids）/);
+  assert.throws(() => parse({ ids: [ids[0], 42, ...ids.slice(2)] }), /第 2 项须填写卡牌 ID/);
+  assert.throws(() => parse({ ids: ["missing-card", ...ids.slice(1)] }), /第 1 项找不到卡牌 ID "missing-card"/);
+  assert.throws(() => parse({ ids: ids.slice(0, 39) }), /至少需要 40 张卡（当前 39 张）/);
+  assert.throws(() => parse({ ids: [...ids, ...ids].slice(0, 61) }), /最多 60 张卡（当前 61 张）/);
+  assert.throws(() => parse({ ids: ["solar-knight", "solar-knight", ...ids] }), /日冕骑士（solar-knight）×4/);
 });
 
 test("upsert replaces an existing deck and remove deletes it", () => {

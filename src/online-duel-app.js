@@ -9,14 +9,14 @@ import { createAudioController, createAudioSettings } from "./audio.js";
 import { createAnimationController } from "./animation.js";
 import { buildLifeDisplay } from "./life-display.js";
 import { createPhaseStageController, phaseStageCue } from "./phase-stage.js";
-import { renderTrapResponsePanel, buildTrapResponseView } from "./trap-response-renderer.js?v=20261117-response-takeover-1";
+import { renderTrapResponsePanel, buildTrapResponseView } from "./trap-response-renderer.js?v=20261202-chain-order-1";
 import { selectTrapResponse } from "./response-state.js";
 import { trapActivationText, trapResponsePreviewText } from "./traps.js?v=20261118-response-summary-1";
 import { reconcileHandOrder, shiftHandCard, insertHandCard, sortHandCardsByType } from "./hand-order.js";
 import { monsterAssets } from "./data.js";
 import { OnlineDuelClient } from "./online-duel-client.js?v=20261114-network-recovery-1";
 import { installOnlineLifecycle } from "./online-lifecycle.js?v=20261114-network-recovery-1";
-import { installPublicReport } from "./public-report.js?v=20261114-network-recovery-1";
+import { installPublicReport } from "./public-report.js?v=20261203-export-retry-1";
 import { readCustomDecks } from "./custom-decks.js";
 import { normalizeOnlineDeckChoice, onlineDeckOptions } from "./online-decks.js?v=20261107-online-decks-1";
 import { OnlineAuthClient } from "./online-auth-client.js?v=20261114-network-recovery-1";
@@ -2064,6 +2064,10 @@ function renderPendingCommand(view) {
   }
 }
 
+function focusResultAction() {
+  (elements.resultRematch.disabled ? elements.resultReview : elements.resultRematch).focus({ preventScroll: true });
+}
+
 function renderGameResult(view) {
   const result = onlineGameResultView(view);
   if (!result) {
@@ -2094,8 +2098,10 @@ function renderGameResult(view) {
   elements.resultRematch.hidden = false;
   elements.resultRematch.disabled = rematchPending || rematch?.disabled || transportState !== "connected";
   elements.resultRematch.textContent = rematchPending ? "正在确认…" : rematch?.label || "再来一局";
-  elements.resultRematchStatus.textContent = rematchError || rematch?.status || "双方确认后可在当前房间再来一局。";
+  elements.resultRematchStatus.textContent = rematchError || (rematchPending ? "正在向对手发送再战请求…" : rematch?.status || "双方确认后可在当前房间再来一局。");
   elements.resultRematchStatus.dataset.state = rematchError ? "error" : rematchPending ? "ready" : rematch?.selfReady ? "waiting" : rematch?.rivalReady ? "ready" : "idle";
+  if (elements.onlineResult.open && elements.resultRematch.disabled &&
+    (document.activeElement === elements.resultRematch || document.activeElement === document.body)) focusResultAction();
   if (elements.onlineForfeit.open) elements.onlineForfeit.close();
   elements.duelHint.textContent = presentationPending() ? "战斗结算中" : `${result.title} · ${result.summary}`;
   elements.duelHint.dataset.kind = "status";
@@ -2116,7 +2122,7 @@ function renderGameResult(view) {
     publicReport.close();
     setEventLogOpen(false);
     elements.onlineResult.showModal();
-    elements.resultRematch.focus({ preventScroll: true });
+    focusResultAction();
   };
   resultRevealTimer = window.setTimeout(revealResult, 1050);
 }
@@ -2125,7 +2131,7 @@ function openOnlineResult() {
   if (!client.view?.gameOver || resultRevealTimer) return;
   closeInspector();
   if (!elements.onlineResult.open) elements.onlineResult.showModal();
-  elements.resultRematch.focus({ preventScroll: true });
+  focusResultAction();
 }
 
 function reviewFinalBoard() {
@@ -2137,10 +2143,7 @@ async function requestOnlineRematch() {
   if (rematchPending || !client.view?.gameOver || transportState !== "connected") return;
   rematchPending = true;
   rematchError = "";
-  elements.resultRematch.disabled = true;
-  elements.resultRematch.textContent = "正在确认…";
-  elements.resultRematchStatus.dataset.state = "ready";
-  elements.resultRematchStatus.textContent = "正在向对手发送再战请求…";
+  renderGameResult(client.view);
   try {
     await client.requestRematch();
   } catch (error) {

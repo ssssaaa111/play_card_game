@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>星魂决斗 - 卡牌对战原型</title>
-  <link rel="stylesheet" href="styles.css?v=20261107-deck-search-1" />
+  <link rel="stylesheet" href="styles.css?v=20261204-deck-backup-1" />
   <link rel="stylesheet" href="duel-table.css?v=20260901-field-clearance-1" />
   <link rel="stylesheet" href="target-selection.css" />
   <link rel="stylesheet" href="ai-action.css?v=20261014-ai-action-flow-1" />
@@ -498,12 +498,18 @@
       <div class="deck-editor-toolbar">
         <div class="deck-editor-deck-controls">
           <button class="btn primary" id="deckEditorNew" type="button">＋ 新建卡组</button>
-          <label class="deck-editor-preset-import">
-            <span>从预设导入</span>
+          <div class="deck-editor-preset-import">
+            <label for="deckEditorPresetSelect">从预设导入</label>
             <select id="deckEditorPresetSelect"></select>
-            <button class="btn ghost" id="deckEditorImportPreset" type="button">导入</button>
-          </label>
+            <button class="btn ghost" id="deckEditorImportPreset" type="button">导入预设</button>
+          </div>
+          <div class="deck-editor-backup-controls">
+            <button class="btn ghost" id="deckEditorImportBackup" type="button">导入备份</button>
+            <input id="deckEditorBackupFile" type="file" accept=".json,application/json" hidden>
+            <button class="btn ghost" id="deckEditorExportBackup" type="button" disabled>导出卡组</button>
+          </div>
         </div>
+        <div class="deck-editor-backup-status" id="deckEditorBackupStatus" role="status"></div>
         <div class="deck-editor-name-row">
           <label class="setup-field deck-editor-name-field">
             <span class="setup-field-label"><strong>卡组名</strong><small>NAME</small></span>
@@ -637,6 +643,6 @@
   </div>
 
   <script type="module" src="src/duel-table.js?v=20260901-field-clearance-1"></script>
-  <script type="module" src="src/app.js?v=20261107-deck-search-1"></script>
+  <script type="module" src="src/app.js?v=20261204-deck-backup-1"></script>
 </body>
 </html>

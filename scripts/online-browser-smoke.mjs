@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -23,6 +23,7 @@ function parseArgs(argv) {
     effectChoices: false,
     tributeChoices: false,
     chainRhythm: false,
+    longChain: false,
     responseLoss: "",
     pendingFeedback: false,
     selectionExpiry: false,
@@ -37,6 +38,7 @@ function parseArgs(argv) {
     else if (argv[index] === "--effect-choices") result.effectChoices = true;
     else if (argv[index] === "--tribute-choices") result.tributeChoices = true;
     else if (argv[index] === "--chain-rhythm") result.chainRhythm = true;
+    else if (argv[index] === "--long-chain") result.longChain = true;
     else if (argv[index] === "--response-ack-loss") result.responseLoss = "ack";
     else if (argv[index] === "--response-request-loss") result.responseLoss = "request";
     else if (argv[index] === "--response-request-timeout") result.responseLoss = "timeout";
@@ -442,21 +444,75 @@ async function exerciseHandNavigation(cdp, page, timeoutMs, { selectLast = false
   return { turn: before.turn, firstRange: before.range, lastRange: end.range, detailsPreservedScroll: true, selectionPreservedScroll: selectLast, screenshotPath };
 }
 
-async function exerciseVerticalHandNavigation(cdp, page, timeoutMs) {
-  const idsExpression = `[...document.querySelectorAll('#hand > .card')].map(card => card.dataset.cardUid)`;
-  const atEnd = `(() => { const hand = document.querySelector('#hand'); return hand.scrollTop > 2 && hand.scrollHeight - hand.clientHeight - hand.scrollTop <= 2; })()`;
-  const point = (selector) => evaluate(cdp, page, `(() => {
+async function touchPoint(cdp, page, selector) {
+  return evaluate(cdp, page, `(() => {
     const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
     return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
   })()`);
-  const slide = async (start, end) => {
-    await page.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
-    for (const fraction of [0.25, 0.5, 0.75, 1]) {
-      const y = Math.round(start.y + (end.y - start.y) * fraction);
-      await page.cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start.x, y }] });
-    }
-    await page.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  };
+}
+
+async function moveTouch(page, start, end) {
+  await page.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
+  for (const fraction of [0.25, 0.5, 0.75, 1]) {
+    const x = Math.round(start.x + (end.x - start.x) * fraction);
+    const y = Math.round(start.y + (end.y - start.y) * fraction);
+    await page.cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+  }
+}
+
+function endTouch(page) {
+  return page.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+async function tapTouch(cdp, page, selector) {
+  const point = await touchPoint(cdp, page, selector);
+  await page.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  await endTouch(page);
+}
+
+async function exercisePortraitHandTouch(cdp, page, timeoutMs) {
+  const idsExpression = `[...document.querySelectorAll('#hand > .card')].map(card => card.dataset.cardUid)`;
+  const cleanHand = `!document.querySelector('#hand.is-reordering, .hand-drag-ghost, .hand-insertion-placeholder')`;
+  const revision = `document.querySelector('#app').dataset.revision`;
+  await page.cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+  await page.cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  try {
+    await waitForPage(cdp, page, `innerWidth === 390 && document.querySelector('#hand > .card:nth-child(6)') && document.querySelector('#phaseStage').hidden`, 'six cards in portrait', timeoutMs);
+    const handOrder = await evaluate(cdp, page, idsExpression);
+    await evaluate(cdp, page, `document.querySelector('#hand').focus({ preventScroll: true })`);
+    await pressPageKey(page, 'Home', 'Home', 36);
+    await waitForPage(cdp, page, `document.querySelector('#hand').scrollLeft <= 1`, 'portrait hand starts at the first card', timeoutMs);
+    const startingRevision = await evaluate(cdp, page, revision);
+    await tapTouch(cdp, page, '#hand > .card:first-child .card-head');
+    const selected = await waitForPage(cdp, page, `document.querySelector('#hand > .card.selected')?.dataset.cardUid`, 'tapping a card selects it', timeoutMs);
+    assert.equal(selected, handOrder[0]);
+    await tapTouch(cdp, page, '#choiceCancelBtn');
+    await waitForPage(cdp, page, `document.body.dataset.duelSelection === 'none'`, 'touch can cancel the selected card', timeoutMs);
+    assert.equal(await evaluate(cdp, page, revision), startingRevision, 'Selecting or canceling a card sent a server action');
+
+    const grip = await touchPoint(cdp, page, '#hand > .card:nth-child(2) .hand-reorder-grip');
+    const target = await touchPoint(cdp, page, '#hand > .card:first-child .hand-reorder-grip');
+    await moveTouch(page, grip, target);
+    await waitForPage(cdp, page, visibleExpression('.hand-drag-ghost'), 'moving the grip previews the new position', timeoutMs);
+    await endTouch(page);
+    const reordered = [handOrder[1], handOrder[0], ...handOrder.slice(2)];
+    await waitForPage(cdp, page, `JSON.stringify(${idsExpression}) === ${JSON.stringify(JSON.stringify(reordered))} && ${cleanHand}`, 'only the grip reorders the portrait hand', timeoutMs);
+    const swipe = await touchPoint(cdp, page, '#hand > .card:nth-child(2) .card-head');
+    await moveTouch(page, swipe, { x: swipe.x - 154, y: swipe.y });
+    await endTouch(page);
+    await waitForPage(cdp, page, `document.querySelector('#hand').scrollLeft > 2`, 'swiping on the portrait card face moves the hand', timeoutMs);
+    assert.deepEqual(await evaluate(cdp, page, idsExpression), reordered, 'Swipe changed the portrait hand order');
+    assert.equal(await evaluate(cdp, page, `${cleanHand} && document.body.dataset.duelSelection === 'none'`), true, 'Swipe opened a card action or left a drag preview');
+    return { touchScrolled: true, touchSelected: true, selectedThenCanceled: true, touchReordered: true };
+  } finally {
+    await page.cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await page.cdp.send('Emulation.clearDeviceMetricsOverride');
+  }
+}
+
+async function exerciseVerticalHandNavigation(cdp, page, timeoutMs) {
+  const idsExpression = `[...document.querySelectorAll('#hand > .card')].map(card => card.dataset.cardUid)`;
+  const atEnd = `(() => { const hand = document.querySelector('#hand'); return hand.scrollTop > 2 && hand.scrollHeight - hand.clientHeight - hand.scrollTop <= 2; })()`;
   await page.cdp.send('Emulation.setDeviceMetricsOverride', { width: 568, height: 320, deviceScaleFactor: 1, mobile: false });
   await page.cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
   try {
@@ -467,8 +523,9 @@ async function exerciseVerticalHandNavigation(cdp, page, timeoutMs) {
     await waitForPage(cdp, page, atEnd, 'End reaches the bottom row', timeoutMs);
     await pressPageKey(page, 'Home', 'Home', 36);
     await waitForPage(cdp, page, `document.querySelector('#hand').scrollTop <= 1`, 'Home returns to the top row', timeoutMs);
-    const swipe = await point('#hand > .card:nth-child(4) .card-head');
-    await slide(swipe, { y: swipe.y - 105 });
+    const swipe = await touchPoint(cdp, page, '#hand > .card:nth-child(4) .card-head');
+    await moveTouch(page, swipe, { x: swipe.x, y: swipe.y - 105 });
+    await endTouch(page);
     await waitForPage(cdp, page, atEnd, 'swiping from a card scrolls the hand', timeoutMs);
     assert.deepEqual(await evaluate(cdp, page, idsExpression), ids, 'Browsing changed the hand order');
     await click(cdp, page, '#hand > .card:last-child .card-detail-entry');
@@ -488,13 +545,32 @@ async function exerciseVerticalHandNavigation(cdp, page, timeoutMs) {
         return box.left >= frame.left - 1 && box.right <= frame.right + 1 && box.top >= frame.top - 1 && box.bottom <= frame.bottom + 1;
       })()`, 'returning after rotation reveals the same hand card', timeoutMs);
     }
-    const grip = await point('#hand > .card:last-child .hand-reorder-grip');
-    const target = await point('#hand > .card:nth-last-child(2) .hand-reorder-grip');
-    await slide(grip, { y: target.y - 8 });
+    const grip = await touchPoint(cdp, page, '#hand > .card:last-child .hand-reorder-grip');
+    const target = await touchPoint(cdp, page, '#hand > .card:nth-last-child(2) .hand-reorder-grip');
+    await moveTouch(page, grip, { x: grip.x, y: target.y - 8 });
+    await endTouch(page);
     const reordered = [...ids.slice(0, -2), ids.at(-1), ids.at(-2)];
     await waitForPage(cdp, page, `JSON.stringify(${idsExpression}) === ${JSON.stringify(JSON.stringify(reordered))}`, 'dragging the grip reorders two cards', timeoutMs);
     assert.equal(await evaluate(cdp, page, `${atEnd} && document.querySelector('#choiceActions').hidden`), true, 'Reordering moved the list or opened a card action');
-    return { cardCount: ids.length, keyboardReachedEnds: true, touchScrolled: true, detailsPreservedScroll: true, rotationRestoredCard: true, touchReorderedAtEnd: true };
+    const board = `(() => ({
+      turn: document.body.dataset.duelTurn, phase: document.body.dataset.duelPhase,
+      lp: [...document.querySelectorAll('#playerPanel .life-value, #aiPanel .life-value')].map(value => value.textContent),
+      occupied: [...document.querySelectorAll('#playerField .slot:not(.empty), #playerTraps .trap-slot:not(.empty)')].map(slot => slot.dataset.index)
+    }))()`;
+    const boardBeforeFreeze = await evaluate(cdp, page, board);
+    await moveTouch(page, grip, { x: grip.x, y: target.y - 8 });
+    await waitForPage(cdp, page, visibleExpression('.hand-drag-ghost'), 'the second drag is held before the page freezes', timeoutMs);
+    const cleanHand = `!document.querySelector('#hand.is-reordering, .hand-drag-ghost, .hand-insertion-placeholder')`;
+    assert.equal(await evaluate(cdp, page, `(() => { document.dispatchEvent(new Event('freeze')); return ${cleanHand}; })()`), true,
+      'Freeze left a drag preview behind');
+    await page.cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    await evaluate(cdp, page, `document.dispatchEvent(new Event('resume'))`);
+    await waitForPage(cdp, page, `${cleanHand}
+      && document.body.dataset.onlineConnection === 'connected' && !document.querySelector('#recoveryBrief').hidden`, 'resume cancels the held drag and recovers the board', timeoutMs);
+    assert.deepEqual(await evaluate(cdp, page, idsExpression), reordered, 'Returning from background committed an abandoned drag');
+    assert.deepEqual(await evaluate(cdp, page, board), boardBeforeFreeze, 'Returning from background changed the turn, LP, or field');
+    await click(cdp, page, '#recoveryContinue');
+    return { cardCount: ids.length, keyboardReachedEnds: true, touchScrolled: true, detailsPreservedScroll: true, rotationRestoredCard: true, touchReorderedAtEnd: true, frozenDragCanceled: true };
   } finally {
     await page.cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
     await page.cdp.send('Emulation.clearDeviceMetricsOverride');
@@ -966,6 +1042,42 @@ async function reconnectDuringResponse(responder, rival, options, roomCode) {
   return { frozen, resumed };
 }
 
+async function checkBackgroundResponse(cdp, responder, rival, timeoutMs) {
+  const clock = `Number(document.querySelector('#responseCountdown').textContent.match(/([0-9]+) 秒/)?.[1] || 0)`;
+  const snapshot = `(() => ({
+    seconds: ${clock},
+    paused: document.querySelector('#responseCountdown').dataset.paused === 'true',
+    choice: document.querySelector('#responseChoices button[aria-pressed="true"]')?.dataset.trapChoiceIndex,
+    title: document.querySelector('#responseTitle').textContent,
+    lp: ['#playerPanel', '#aiPanel'].map(selector => document.querySelector(selector + ' .life-value').textContent)
+  }))()`;
+  await responder.cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+  const before = await waitForPage(cdp, responder, `(() => {
+    const state = ${snapshot};
+    return state.seconds > 3 && !state.paused && state;
+  })()`, 'active countdown is visible before backgrounding the responder', timeoutMs);
+  assert.equal(before.choice, '0', 'The single response trap was not selected');
+  await evaluate(cdp, responder, `document.dispatchEvent(new Event('freeze'))`);
+  let rivalSeconds;
+  try {
+    rivalSeconds = await waitForPage(cdp, rival, `(() => {
+      const seconds = ${clock};
+      return document.querySelector('#responseCountdown').dataset.paused === 'false' && seconds > 0 && seconds < ${before.seconds} && seconds;
+    })()`, 'the healthy connection keeps the response clock moving in background', Math.min(timeoutMs, 5000));
+  } finally {
+    await evaluate(cdp, responder, `document.dispatchEvent(new Event('resume'))`);
+  }
+  const after = await waitForPage(cdp, responder, `(() => {
+    const state = ${snapshot};
+    return document.querySelector('#onlineResponse').open && !document.querySelector('#responseActivate').disabled
+      && document.body.dataset.onlineConnection === 'connected' && state.seconds > 0 && state.seconds < ${before.seconds} && state;
+  })()`, 'returning to the response reconciles its clock and controls', timeoutMs);
+  assert.ok(after.seconds < before.seconds && !after.paused, 'Returning restarted or paused the response clock');
+  assert.deepEqual({ ...after, seconds: before.seconds }, before, 'Backgrounding changed the trap, response window, or LP');
+  await responder.cdp.send('Emulation.clearDeviceMetricsOverride');
+  return { before, rivalSeconds, after };
+}
+
 async function recoverLostResponseRequest(attacker, defender, selectedTrapIndex, timeoutMs) {
   const clock = `Number(document.querySelector('#responseCountdown').textContent.match(/剩余 (\\d+) 秒/)?.[1])`;
   const paused = `document.querySelector('#responseCountdown').dataset.paused === 'true'`;
@@ -1358,6 +1470,593 @@ async function checkChainPlaybackControls(cdp, page, busy) {
   return controls;
 }
 
+async function checkLongChainOrder(cdp, page, width, height, timeoutMs) {
+  await page.cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await waitForPage(cdp, page, `innerWidth === ${width} && innerHeight === ${height}`, 'long chain viewport', timeoutMs);
+  const footer = await checkResponseDecisionLayout(cdp, page);
+  const layout = await evaluate(cdp, page, `(() => {
+    const order = document.querySelector('#responseChain .chain-resolution-order');
+    const pane = order.closest('.online-response-scroll');
+    order.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    const items = [...order.querySelectorAll('.chain-resolution-step, .chain-resolution-arrow')];
+    const bounds = pane.getBoundingClientRect();
+    const boxes = items.map(item => item.getBoundingClientRect());
+    const middle = box => (box.top + box.bottom) / 2;
+    return {
+      width: innerWidth, height: innerHeight,
+      order: items.map(item => item.textContent.trim()).join(' '),
+      pending: order.querySelector('.chain-resolution-step.pending')?.textContent,
+      rows: new Set(boxes.filter((_, index) => index % 2 === 0).map(box => Math.round(middle(box)))).size,
+      arrowsWithNextLink: boxes.every((box, index) => index % 2 === 0 ||
+        Math.abs(middle(box) - middle(boxes[index + 1])) <= 1 && box.right <= boxes[index + 1].left),
+      allVisible: [order.getBoundingClientRect(), ...boxes].every(box => box.width > 0 && box.height > 0
+        && box.left >= bounds.left - 1 && box.right <= bounds.left + pane.clientWidth + 1
+        && box.top >= bounds.top - 1 && box.bottom <= bounds.bottom + 1),
+      horizontalOverflow: pane.scrollWidth - pane.clientWidth
+    };
+  })()`);
+  assert.equal(layout.order, 'CL7 → CL6 → CL5 → CL4 → CL3 → CL2 → CL1');
+  assert.equal(layout.pending, 'CL7');
+  assert.ok(layout.allVisible && layout.arrowsWithNextLink && layout.horizontalOverflow <= 1
+    && (width === 320 ? layout.rows > 1 : layout.rows === 1), `Long response order does not fit ${width}x${height}: ${JSON.stringify(layout)}`);
+  const scrolled = await checkResponseDecisionLayout(cdp, page);
+  assert.equal(scrolled.footerTop, footer.footerTop, 'Scrolling to the long order moved the response footer');
+  return { ...layout, footer: scrolled };
+}
+
+async function checkLongChainResolutionLayout(cdp, page, { width, height, columns, replay = false }, options, roomCode) {
+  await waitForPage(cdp, page, textMatchExpression('#chainResolutionStage h2', '7 段'), 'seven-link playback', options.timeoutMs);
+  const layout = await evaluate(cdp, page, `(() => {
+    const stage = document.querySelector('#chainResolutionStage');
+    const frame = stage.querySelector('.online-chain-resolution-frame');
+    const track = stage.querySelector('.online-chain-resolution-track');
+    const order = stage.querySelector('header p');
+    const bounds = frame.getBoundingClientRect();
+    const clip = { left: bounds.left + frame.clientLeft, top: bounds.top + frame.clientTop,
+      right: bounds.left + frame.clientLeft + frame.clientWidth, bottom: bounds.top + frame.clientTop + frame.clientHeight };
+    const fits = (rect, box) => rect.width > 0 && rect.height > 0 && rect.left >= box.left - 1 && rect.right <= box.right + 1
+      && rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1;
+    const range = document.createRange();
+    const textRects = element => {
+      range.selectNodeContents(element);
+      return [...range.getClientRects()];
+    };
+    const orderRects = textRects(order);
+    const labels = [...track.querySelectorAll('.online-chain-resolution-link > div:last-child > :is(strong, em)')];
+    const readable = label => {
+      const rects = textRects(label);
+      const box = label.getBoundingClientRect();
+      return label.clientWidth > 0 && label.scrollWidth <= label.clientWidth + 1 && label.scrollHeight <= label.clientHeight + 1
+        && !!rects.length && rects.every(rect => fits(rect, box) && rect.left >= clip.left - 1 && rect.right <= clip.right + 1);
+    };
+    const trackBox = track.getBoundingClientRect();
+    const topLink = track.querySelector('.online-chain-resolution-link');
+    return {
+      width: innerWidth, height: innerHeight,
+      order: order.textContent,
+      orderLines: new Set(orderRects.map(box => Math.round(box.top))).size,
+      orderVisible: orderRects.length > 0 && orderRects.every(box => fits(box, clip)),
+      firstLinkVisible: [...topLink.querySelectorAll('div:last-child > :is(strong, em)')]
+        .every(label => textRects(label).every(rect => fits(rect, clip))),
+      frameInset: Math.min(bounds.left, bounds.top, innerWidth - bounds.right, innerHeight - bounds.bottom),
+      trackInsideFrame: trackBox.left >= clip.left - 1 && trackBox.right <= clip.right + 1,
+      trackColumns: getComputedStyle(track).gridTemplateColumns.split(' ').length,
+      readableLabels: labels.length === 14 && labels.every(readable),
+      labels: labels.map(label => label.textContent),
+      horizontalOverflow: frame.scrollWidth - frame.clientWidth,
+      verticalOverflow: frame.scrollHeight - frame.clientHeight,
+      links: [...track.querySelectorAll('.online-chain-resolution-link')].map(link => [Number(link.dataset.chainIndex), link.dataset.status]),
+      summary: stage.querySelector('footer strong').textContent
+    };
+  })()`);
+  assert.deepEqual([layout.width, layout.height], [width, height]);
+  assert.equal(layout.order, '结算顺序：CL7 → CL6 → CL5 → CL4 → CL3 → CL2 → CL1');
+  assert.deepEqual(layout.links, [7, 6, 5, 4, 3, 2, 1].map(link => [link, link % 2 ? 'resolved' : 'negated']));
+  assert.deepEqual(layout.labels, [7, 6, 5, 4, 3, 2, 1].flatMap(link => [
+    link === 1 ? '镜光反制' : '断链裁决', link % 2 ? '已生效' : `被 CL${link + 1} 无效`
+  ]));
+  assert.equal(layout.summary, 'CL7、CL5、CL3、CL1 生效 · CL6、CL4、CL2 被无效');
+  assert.ok(layout.orderVisible && layout.firstLinkVisible && layout.frameInset >= 8 && layout.trackInsideFrame
+    && layout.readableLabels && layout.horizontalOverflow <= 1 && columns.includes(layout.trackColumns),
+  `Playback cards or labels do not fit ${width}x${height}: ${JSON.stringify(layout)}`);
+  if (width === 1440) assert.ok(layout.verticalOverflow <= 1, 'The full desktop chain should fit without scrolling');
+  const image = await page.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+  await writeFile(path.join(options.artifactDir, `online-long-chain-resolution-${width}x${height}-${roomCode}.png`), Buffer.from(image.data, 'base64'));
+
+  const playbackScroll = layout.verticalOverflow > 1
+    ? await wheelToScrollEdge(cdp, page, '.online-chain-resolution-frame', 'end', options.timeoutMs) : null;
+  const visibleFooter = await waitForPage(cdp, page, `(() => {
+    const frame = document.querySelector('.online-chain-resolution-frame');
+    const footer = frame?.querySelector('footer');
+    if (!footer || Number(getComputedStyle(footer).opacity) < .9) return null;
+    const frameBox = frame.getBoundingClientRect();
+    const visible = [...footer.querySelectorAll('strong, p')].every(line => {
+      const box = line.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 && line.scrollWidth <= line.clientWidth + 1
+        && box.top >= frameBox.top && box.bottom <= frameBox.bottom
+        && box.left >= frameBox.left && box.right <= frameBox.left + frame.clientWidth + 1;
+    });
+    return visible ? { outcome: footer.querySelector('p')?.textContent || null } : null;
+  })()`, `readable playback summary at ${width}x${height}`, options.timeoutMs);
+  if (replay) assert.equal(visibleFooter.outcome, '《日冕骑士》的攻击被陷阱阻断');
+  const summaryImage = await page.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+  await writeFile(path.join(options.artifactDir, `online-long-chain-summary-${width}x${height}-${roomCode}.png`), Buffer.from(summaryImage.data, 'base64'));
+  return { ...layout, playbackScroll, summaryVisible: true, outcome: visibleFooter.outcome };
+}
+
+async function readSpectatorChain(page, count, state, timeoutMs) {
+  const view = await waitForPage(cdp, page, `(() => {
+    const panel = document.querySelector('#watchChainPanel');
+    const rows = [...panel.querySelectorAll('.watch-chain-link')];
+    if (panel.hidden || rows.length !== ${count}) return null;
+    return {
+      order: document.querySelector('#watchChainOrder').textContent,
+      rows: rows.map(row => ({ index: Number(row.dataset.chainIndex), state: row.dataset.state,
+        card: row.querySelector('strong').textContent, status: row.querySelector('.watch-chain-state').textContent })),
+      covered: document.querySelectorAll('.watch-covered').length,
+      reply: document.querySelector('#watchPhase').textContent,
+      readOnly: !document.querySelector('#hand, #readyButton, #responseActivate, #endTurnButton'),
+      fits: document.documentElement.scrollWidth <= innerWidth,
+      outcome: document.querySelector('#watchChainOutcome').textContent
+    };
+  })()`, `spectator sees ${count} public chain links`, timeoutMs);
+  const links = Array.from({ length: count }, (_, index) => count - index);
+  assert.equal(view.order, `${state === 'pending' ? '如不再连锁' : '结算顺序'}：${links.map(index => `CL${index}`).join(' → ')}`);
+  assert.deepEqual(view.rows.map(({ index, state: rowState, card }) => [index, rowState, card]), links.map(index => [
+    index, state === 'pending' ? state : index % 2 ? 'resolved' : 'negated', index === 1 ? '镜光反制' : '断链裁决'
+  ]));
+  assert.ok(view.readOnly && view.fits);
+  return view;
+}
+
+async function checkSpectatorReading(firstPage, secondPage, spectatorPage, options, roomCode) {
+  const { timeoutMs } = options;
+  const pileSelector = '.watch-player details';
+  for (const seat of ['p2', 'p1']) await click(cdp, spectatorPage, `.watch-player[data-seat="${seat}"] details summary`);
+  const grave = `[data-seat="p1"] .watch-public-pile button:last-child`;
+  await evaluate(cdp, spectatorPage, `document.querySelector(${JSON.stringify(grave)}).focus()`);
+  const pilePosition = `(() => {
+    const active = document.activeElement;
+    return { open: [...document.querySelectorAll('${pileSelector}')].map(pile => pile.open),
+      card: active.dataset.cardId, top: active.getBoundingClientRect().top };
+  })()`;
+  const initialGraves = await evaluate(cdp, spectatorPage, pilePosition);
+  assert.ok(initialGraves.card && initialGraves.open.every(Boolean));
+  const setOffline = offline => spectatorPage.cdp.send('Network.emulateNetworkConditions', {
+    offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1
+  });
+  let offlineGraves;
+  const pageGrowth = await checkGrowingReport(secondPage, timeoutMs, async () => {
+    await setOffline(true);
+    try {
+      await waitForPage(cdp, spectatorPage, visibleExpression('#watchStale'), 'spectator keeps the last public snapshot while offline', timeoutMs);
+      offlineGraves = await evaluate(cdp, spectatorPage, pilePosition);
+      assert.deepEqual(offlineGraves.open, initialGraves.open);
+      assert.equal(offlineGraves.card, initialGraves.card);
+      assert.ok(Math.abs(offlineGraves.top - initialGraves.top) <= 1, 'The offline notice moved the open grave');
+      await endTurn(cdp, firstPage, timeoutMs);
+    } finally {
+      await setOffline(false);
+    }
+  });
+  await waitForPage(cdp, spectatorPage, textMatchExpression('#watchPhase', `${SECOND_PLAYER.name}的回合`), 'spectator catches up with the turn that ended while offline', timeoutMs);
+  const updatedGraves = await evaluate(cdp, spectatorPage, pilePosition);
+  assert.deepEqual(updatedGraves.open, initialGraves.open);
+  assert.equal(updatedGraves.card, initialGraves.card);
+  assert.ok(Math.abs(updatedGraves.top - initialGraves.top) <= 1, 'Grave reading position moved when the duel updated');
+
+  await click(cdp, spectatorPage, '[data-public-report]');
+  await waitForPage(cdp, spectatorPage, `document.querySelector('.public-report [data-turn] option[value="3"]')`, 'report turn filters', timeoutMs);
+  const chooseReport = (selector, value) => evaluate(cdp, spectatorPage, `(() => {
+    const field = document.querySelector(${JSON.stringify(selector)});
+    field.value = ${JSON.stringify(value)};
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await chooseReport('.public-report [data-turn]', '3');
+  await waitForPage(cdp, spectatorPage, textMatchExpression('.public-report [data-entries] li', '第 3 回合'), 'filtered public report', timeoutMs);
+  await wheelToScrollEdge(cdp, spectatorPage, '.public-report [data-entries]', 'end', timeoutMs);
+  const reportPosition = `(() => {
+    const dialog = document.querySelector('.public-report');
+    const list = dialog.querySelector('[data-entries]');
+    const top = list.getBoundingClientRect().top;
+    const firstVisible = [...list.children].find(row => row.getBoundingClientRect().bottom > top);
+    return { open: dialog.open, duel: dialog.querySelector('[data-game]').value, turn: dialog.querySelector('[data-turn]').value,
+      scroll: list.scrollTop, entry: firstVisible?.value, page: dialog.querySelector('[data-page]').textContent,
+      options: [...dialog.querySelector('[data-game]').options].map(option => option.value) };
+  })()`;
+  const initialReport = await evaluate(cdp, spectatorPage, reportPosition);
+  assert.ok(initialReport.scroll > 0 && initialReport.entry);
+  assert.equal(initialReport.page, '1 / 1 页 · 本回合 37 条');
+  const lastPageDisabled = `document.querySelector('.public-report [data-last]').disabled`;
+  assert.equal(await evaluate(cdp, spectatorPage, lastPageDisabled), true, 'A completed filtered turn already fits on its last page');
+
+  // Close the spectator's real socket before sending the next report query.
+  await evaluate(cdp, spectatorPage, `(() => {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (payload) {
+      if (JSON.parse(payload).type !== ${JSON.stringify(DuelClientMessage.publicHistory)}) return send.call(this, payload);
+      WebSocket.prototype.send = send;
+      this.close();
+    };
+  })()`);
+  await chooseReport('.public-report [data-turn]', '2');
+  await waitForPage(cdp, spectatorPage, textMatchExpression('.public-report [data-status]', '连接已恢复'), 'report reconnects after an interrupted filter change', timeoutMs);
+  const reconnectedReport = await evaluate(cdp, spectatorPage, reportPosition);
+  assert.deepEqual(reconnectedReport, initialReport, 'The attempted filter change replaced the report selection or reading position during reconnect');
+  await click(cdp, spectatorPage, '.public-report [data-refresh]');
+  await waitForPage(cdp, spectatorPage, textMatchExpression('.public-report [data-status]', '进行中'), 'report refreshes the recovered filter', timeoutMs);
+  assert.deepEqual(await evaluate(cdp, spectatorPage, reportPosition), initialReport);
+
+  await Promise.all([firstPage, secondPage].map(page => page.cdp.send('Emulation.clearDeviceMetricsOverride')));
+  await doubleClickText(cdp, secondPage, '#hand .card.action-ready', '铁壁守卫');
+  await waitForPage(cdp, spectatorPage, textMatchExpression('.watch-player[data-seat="p2"] .watch-zone', '铁壁守卫'), 'spectator sees a live summon while reading', timeoutMs);
+  assert.deepEqual(await evaluate(cdp, spectatorPage, reportPosition), initialReport, 'A live summon moved the open report');
+  await click(cdp, spectatorPage, '.public-report [data-refresh]');
+  await waitForPage(cdp, spectatorPage, textMatchExpression('.public-report [data-status]', '本局共 55 条'), 'refresh counts the summon from the other turn in the duel total', timeoutMs);
+  const filteredRefresh = await evaluate(cdp, spectatorPage, reportPosition);
+  assert.deepEqual(filteredRefresh, initialReport, 'A summon in another turn changed the filtered page or reading position');
+  assert.equal(await evaluate(cdp, spectatorPage, lastPageDisabled), true);
+  const filteredExport = await checkFilteredReportExport(spectatorPage, options, roomCode);
+  assert.deepEqual(await evaluate(cdp, spectatorPage, reportPosition), filteredRefresh);
+  await click(cdp, firstPage, '#onlineToolsToggle');
+  await click(cdp, firstPage, '#forfeitButton');
+  await click(cdp, firstPage, '#forfeitConfirm');
+  await Promise.all([firstPage, secondPage].map(page =>
+    waitForPage(cdp, page, visibleExpression('#onlineResult[open]'), 'players can request the next duel', timeoutMs)));
+  await click(cdp, firstPage, '#resultRematch');
+  await waitForPage(cdp, secondPage, textMatchExpression('#resultRematch', '接受再战'), 'second player can accept rematch', timeoutMs);
+  await click(cdp, secondPage, '#resultRematch');
+  await waitForPage(cdp, spectatorPage, textMatchExpression('#watchSeries', '第 2 局'), 'spectator sees the rematch', timeoutMs);
+  const afterRematch = await evaluate(cdp, spectatorPage, reportPosition);
+  assert.deepEqual(afterRematch, { ...initialReport, options: ['1', '2'] }, 'Rematch moved the open report or failed to offer the new duel');
+  await click(cdp, spectatorPage, '.public-report [data-refresh]');
+  await waitForPage(cdp, spectatorPage, textMatchExpression('.public-report [data-status]', '已结束'), 'previous report refreshes on the current page', timeoutMs);
+  assert.deepEqual(await evaluate(cdp, spectatorPage, reportPosition), afterRematch, 'Refreshing moved a filtered historical report');
+  const image = await spectatorPage.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+  await writeFile(path.join(options.artifactDir, `online-spectator-rematch-reading-${roomCode}.png`), Buffer.from(image.data, 'base64'));
+  await chooseReport('.public-report [data-game]', '2');
+  await waitForPage(cdp, spectatorPage, textMatchExpression('.public-report [data-status]', '第 2 局'), 'new report is available without reopening', timeoutMs);
+  const nextReport = await evaluate(cdp, spectatorPage, reportPosition);
+  assert.deepEqual([nextReport.duel, nextReport.turn, nextReport.scroll], ['2', '0', 0]);
+  await click(cdp, spectatorPage, '.public-report [data-close]');
+  const reportEntryVisible = await waitForPage(cdp, spectatorPage, `(() => {
+    const entry = document.querySelector('#watchBoard [data-public-report]');
+    const { top, bottom } = entry.getBoundingClientRect();
+    return document.activeElement === entry && top >= -1 && bottom <= innerHeight + 1;
+  })()`, 'closing report returns focus to the visible spectator entry', timeoutMs);
+  const nextGraves = await evaluate(cdp, spectatorPage, `[...document.querySelectorAll('${pileSelector}')].map(pile => ({ open: pile.open, cards: pile.querySelectorAll('button').length }))`);
+  assert.deepEqual(nextGraves, [{ open: true, cards: 0 }, { open: true, cards: 0 }], 'Rematch closed the graves or displayed cards from the previous duel');
+
+  await setOffline(true);
+  try {
+    await waitForPage(cdp, spectatorPage, visibleExpression('#watchStale'), 'spectator loses the connection before opening the report', timeoutMs);
+    await click(cdp, spectatorPage, '#watchBoard [data-public-report]');
+    await waitForPage(cdp, spectatorPage, textMatchExpression('.public-report [data-status]', '连接中断'), 'report opened offline waits for the connection', timeoutMs);
+    assert.equal(await evaluate(cdp, spectatorPage, `document.querySelector('.public-report [data-refresh]').disabled`), true);
+  } finally {
+    await setOffline(false);
+  }
+  await click(cdp, spectatorPage, '.public-report [data-refresh]');
+  await waitForPage(cdp, spectatorPage, textMatchExpression('.public-report [data-status]', '第 2 局'), 'report opened offline loads without reopening', timeoutMs);
+  const openedOfflineReport = await evaluate(cdp, spectatorPage, reportPosition);
+  assert.deepEqual(openedOfflineReport, nextReport);
+  await chooseReport('.public-report [data-game]', '1');
+  await waitForPage(cdp, spectatorPage, textMatchExpression('.public-report [data-page]', '1 / 2 页'), 'previous duel has two pages to read', timeoutMs);
+  const compactReport = await checkCompactReport(spectatorPage, options, roomCode);
+  return { initialGraves, offlineGraves, updatedGraves, initialReport, reconnectedReport, filteredRefresh, filteredExport, afterRematch, nextReport, nextGraves, reportEntryVisible, openedOfflineReport, compactReport, pageGrowth };
+}
+
+async function checkGrowingReport(page, timeoutMs, advanceDuel) {
+  await page.cdp.send('Emulation.clearDeviceMetricsOverride');
+  await click(cdp, page, '#logToggle');
+  await click(cdp, page, '#eventLog [data-public-report]');
+  const report = '.public-report';
+  const list = `${report} [data-entries]`;
+  const reportPage = `${report} [data-page]`;
+  const refresh = `${report} [data-refresh]`;
+  const readingPosition = `(() => {
+    const list = document.querySelector('${list}');
+    const top = list.getBoundingClientRect().top;
+    const row = [...list.children].find(entry => entry.getBoundingClientRect().bottom > top);
+    return { entry: row.value, offset: row.getBoundingClientRect().top - top, scroll: list.scrollTop };
+  })()`;
+  await waitForPage(cdp, page, textMatchExpression(reportPage, '1 / 1 页 · 50 条'), 'live report is one full page', timeoutMs);
+  await wheelToScrollEdge(cdp, page, list, 'end', timeoutMs);
+  const samePagePosition = await evaluate(cdp, page, readingPosition);
+  await click(cdp, page, `${report} [data-last]`);
+  await waitForPage(cdp, page, `document.activeElement.matches('${list}')`, 'latest request returns to the reading pane', timeoutMs);
+  assert.deepEqual(await evaluate(cdp, page, readingPosition), samePagePosition, 'Latest moved the reader when it returned the same page');
+  await advanceDuel();
+  await waitForPage(cdp, page, textMatchExpression('#turnLabel', '你的回合'), 'new live turn is recorded', timeoutMs);
+  assert.equal(await evaluate(cdp, page, textMatchExpression(reportPage, '1 / 1 页 · 50 条')), true, 'Live update changed the open report before the reader requested it');
+  await click(cdp, page, `${report} [data-last]`);
+  await waitForPage(cdp, page, textMatchExpression(reportPage, '2 / 2 页'), 'latest page opens directly from the previously known last page', timeoutMs);
+  const latestEntry = await evaluate(cdp, page, `document.querySelector('${list} li').value`);
+  assert.equal(latestEntry, 51);
+  await click(cdp, page, `${report} [data-first]`);
+  await waitForPage(cdp, page, textMatchExpression(reportPage, '1 / 2 页'), 'back to read the first page', timeoutMs);
+
+  await evaluate(cdp, page, `(() => {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (payload) {
+      if (JSON.parse(payload).type !== ${JSON.stringify(DuelClientMessage.publicHistory)}) return send.call(this, payload);
+      WebSocket.prototype.send = send;
+      window.releaseReportRefresh = () => { delete window.releaseReportRefresh; send.call(this, payload); };
+    };
+  })()`);
+  await click(cdp, page, refresh);
+  await waitForPage(cdp, page, `typeof window.releaseReportRefresh === 'function'`, 'refresh request is held while the reader scrolls', timeoutMs);
+  await wheelToScrollEdge(cdp, page, list, 'end', timeoutMs);
+  const whilePending = await evaluate(cdp, page, readingPosition);
+  await evaluate(cdp, page, `window.releaseReportRefresh()`);
+  await waitForPage(cdp, page, `!document.querySelector('${refresh}').disabled`, 'refresh after scrolling has completed', timeoutMs);
+  const afterRefresh = await evaluate(cdp, page, readingPosition);
+  assert.equal(afterRefresh.entry, whilePending.entry, 'Refresh returned the reader to an earlier record');
+  assert.ok(Math.abs(afterRefresh.offset - whilePending.offset) <= 1, 'Refresh moved the record within the reading pane');
+  await click(cdp, page, `${report} [data-close]`);
+  await click(cdp, page, '#eventLogClose');
+  return { latestEntry, samePagePosition, whilePending, afterRefresh };
+}
+
+async function downloadPublicReport(page, { timeoutMs, artifactDir }, roomCode, total) {
+  await mkdir(artifactDir, { recursive: true });
+  await page.cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: artifactDir });
+  await click(cdp, page, '.public-report [data-export]');
+  await waitForPage(cdp, page, textMatchExpression('.public-report [data-export-status]', `全部 ${total} 条公开记录`), 'complete public report download status', timeoutMs);
+  const downloadPath = path.join(artifactDir, `star-duel-${roomCode}-game-1-public.txt`);
+  const report = await waitFor(() => readFile(downloadPath, 'utf8'), 'downloaded public report text', timeoutMs);
+  assert.ok(report.startsWith('\uFEFF星魂决斗 · 公开战报'));
+  const records = [...report.matchAll(/^#(\d+) · 第 (\d+) 回合/gm)];
+  assert.deepEqual(records.map(match => Number(match[1])), Array.from({ length: total }, (_, index) => index + 1));
+  return { downloadPath, turns: [...new Set(records.map(match => Number(match[2])))] };
+}
+
+async function checkFilteredReportExport(page, options, roomCode) {
+  const { timeoutMs } = options;
+  const listSelector = '.public-report [data-entries]';
+  const resize = async (width, height) => {
+    await page.cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    await waitForPage(cdp, page, `innerWidth === ${width} && innerHeight === ${height}`, 'filtered report viewport is ready', timeoutMs);
+    await wheelToScrollEdge(cdp, page, listSelector, 'end', timeoutMs);
+  };
+  await resize(451, 320);
+  const position = `(() => {
+    const dialog = document.querySelector('.public-report');
+    const list = dialog.querySelector('[data-entries]');
+    const top = list.getBoundingClientRect().top;
+    const first = [...list.children].find(row => row.getBoundingClientRect().bottom > top);
+    return { turn: dialog.querySelector('[data-turn]').value, page: dialog.querySelector('[data-page]').textContent,
+      listHeight: list.clientHeight, scroll: list.scrollTop, record: first.value, offset: first.getBoundingClientRect().top - top };
+  })()`;
+  const before = await evaluate(cdp, page, position);
+  assert.equal(await evaluate(cdp, page, `document.querySelector('.public-report [data-export]').textContent`), '导出整局文本');
+  const artifactDir = path.join(options.artifactDir, 'filtered-export');
+  await mkdir(artifactDir, { recursive: true });
+  await page.cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: artifactDir });
+  await evaluate(cdp, page, `(() => {
+    const send = WebSocket.prototype.send;
+    const click = HTMLAnchorElement.prototype.click;
+    const trace = window.reportExportTrace = { pages: [], downloadStarts: 0 };
+    WebSocket.prototype.send = function (payload) {
+      const message = JSON.parse(payload);
+      if (message.type === ${JSON.stringify(DuelClientMessage.publicHistory)}) {
+        const { page, through } = message.payload;
+        trace.pages.push({ page, through: through ?? null });
+        if (page === 1 && trace.pages.length === 2) { this.close(); return; }
+      }
+      return send.call(this, payload);
+    };
+    HTMLAnchorElement.prototype.click = function () {
+      if (this.download.startsWith('star-duel-')) trace.downloadStarts++;
+      return click.call(this);
+    };
+    window.stopReportExportTrace = () => {
+      WebSocket.prototype.send = send;
+      HTMLAnchorElement.prototype.click = click;
+      delete window.reportExportTrace;
+      delete window.stopReportExportTrace;
+      return trace;
+    };
+  })()`);
+  const reportFiles = async () => (await readdir(artifactDir)).filter(name => name.startsWith(`star-duel-${roomCode}-game-1-public`));
+  await click(cdp, page, '.public-report [data-export]');
+  await waitForPage(cdp, page, textMatchExpression('.public-report [data-export-status]', '连接已恢复，可重新导出整局文本。'), 'export can be retried after the second page is interrupted', timeoutMs);
+  const recovered = await evaluate(cdp, page, position);
+  assert.deepEqual(recovered, before, 'An interrupted export moved the report off its reading position');
+  assert.equal(await evaluate(cdp, page, `document.activeElement.matches('.public-report [data-export]')`), true, 'Reconnecting did not return focus to the retry button');
+  const singleAttempt = [{ page: 0, through: null }, { page: 1, through: 55 }];
+  assert.deepEqual(await evaluate(cdp, page, `window.reportExportTrace`), { pages: singleAttempt, downloadStarts: 0 });
+  assert.deepEqual(await reportFiles(), [], 'The interrupted attempt downloaded a partial file');
+
+  const { downloadPath, turns } = await downloadPublicReport(page, { ...options, artifactDir }, roomCode, 55);
+  assert.deepEqual(turns, [1, 2, 3, 4], 'Export must include public records from turns outside the third-turn filter');
+  const after = await evaluate(cdp, page, position);
+  assert.deepEqual(after, before, 'Export changed the filtered report layout or reading position');
+  assert.equal(await evaluate(cdp, page, `document.activeElement.matches('.public-report [data-export]')`), true);
+  const exportTrace = await evaluate(cdp, page, `window.stopReportExportTrace()`);
+  assert.deepEqual(exportTrace, { pages: [...singleAttempt, ...singleAttempt], downloadStarts: 1 });
+  assert.deepEqual(await reportFiles(), [path.basename(downloadPath)]);
+  await resize(320, 568);
+  return { before, recovered, after, exportTrace, downloadedEntries: 55, turns, downloadPath };
+}
+
+async function checkCompactReport(page, { timeoutMs, artifactDir }, roomCode) {
+  const layouts = [];
+  for (const width of [568, 480]) {
+    await page.cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 320, deviceScaleFactor: 1, mobile: false });
+    const layout = await waitForPage(cdp, page, `(() => {
+      if (innerWidth !== ${width} || innerHeight !== 320) return null;
+      const dialog = document.querySelector('.public-report');
+      const bounds = dialog.getBoundingClientRect();
+      const fits = [...dialog.querySelectorAll('button, select')].every(control => {
+        const rect = control.getBoundingClientRect();
+        return rect.width >= 44 && rect.height >= 44 && rect.left >= bounds.left && rect.right <= bounds.right
+          && rect.top >= bounds.top && rect.bottom <= bounds.bottom && rect.bottom <= innerHeight;
+      });
+      return { width: innerWidth, height: innerHeight, listHeight: dialog.querySelector('[data-entries]').clientHeight, fits };
+    })()`, 'short landscape public report', timeoutMs);
+    assert.ok(layout.fits && layout.listHeight >= 110, `Short landscape report leaves too little room or clips controls: ${JSON.stringify(layout)}`);
+    layouts.push(layout);
+  }
+
+  const listSelector = '.public-report [data-entries]';
+  const listState = `(() => {
+    const list = document.querySelector('${listSelector}');
+    return { first: list.firstElementChild?.value, last: list.lastElementChild?.value, scroll: list.scrollTop,
+      focused: document.activeElement === list };
+  })()`;
+  await pressEnterOn(page, '.public-report [data-next]', timeoutMs);
+  const nextPage = await waitForPage(cdp, page, `(() => {
+    const state = ${listState};
+    return state.first === 51 && state.focused && state.scroll === 0 && state;
+  })()`, 'page two starts at record 51 and focuses its list', timeoutMs);
+  await wheelToScrollEdge(cdp, page, listSelector, 'end', timeoutMs);
+  const beforeExport = await evaluate(cdp, page, listState);
+
+  const { downloadPath } = await downloadPublicReport(page, { timeoutMs, artifactDir }, roomCode, nextPage.last);
+  assert.deepEqual(await evaluate(cdp, page, listState), { ...beforeExport, focused: false }, 'Export moved the report off the current page or reading position');
+  const exportFocused = await evaluate(cdp, page, `document.activeElement.matches('.public-report [data-export]')`);
+  assert.equal(exportFocused, true, 'Export did not return focus to its button');
+  await click(cdp, page, '.public-report [data-prev]');
+  const previousPage = await waitForPage(cdp, page, `(() => {
+    const state = ${listState};
+    return state.first === 1 && state.focused && state.scroll === 0 && state;
+  })()`, 'back to the first page with reading focus', timeoutMs);
+  const screenshotPath = path.join(artifactDir, `online-spectator-report-480x320-${roomCode}.png`);
+  await writeFile(screenshotPath, Buffer.from((await page.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })).data, 'base64'));
+  await click(cdp, page, '.public-report [data-close]');
+  const returnFocus = await waitForPage(cdp, page, `document.activeElement.matches('#watchBoard [data-public-report]')`, 'short report returns focus to the opener', timeoutMs);
+  return { layouts, nextPage, previousPage, exportFocused, downloadedEntries: nextPage.last, returnFocus, screenshotPath, downloadPath };
+}
+
+async function exerciseLongChain(firstPage, secondPage, spectatorPage, options, roomCode) {
+  const play = async (page, id) => {
+    const card = `#hand .card[data-card-id="${id}"]`;
+    const count = await waitForPage(cdp, page, `document.querySelectorAll(${JSON.stringify(card)}).length`, `hand contains ${id}`, options.timeoutMs);
+    await doubleClick(cdp, page, `${card}.action-ready`);
+    await waitForPage(cdp, page, `document.querySelectorAll(${JSON.stringify(card)}).length === ${count - 1}`, `played ${id}`, options.timeoutMs);
+  };
+  for (const id of ['chain-nullifier', 'chain-nullifier', 'chain-nullifier', 'solar-knight']) await play(firstPage, id);
+  await endTurn(cdp, firstPage, options.timeoutMs);
+  await waitForPage(cdp, secondPage, textMatchExpression('#turnLabel', '你的回合'), 'defender sets the four traps', options.timeoutMs);
+  for (const id of ['mirror-snare', 'chain-nullifier', 'chain-nullifier', 'chain-nullifier']) await play(secondPage, id);
+  await endTurn(cdp, secondPage, options.timeoutMs);
+  await waitForPage(cdp, firstPage, visibleExpression('#playerField .slot[data-attack-state="ready"]'), 'knight can attack', options.timeoutMs);
+  await doubleClick(cdp, firstPage, '#playerField .slot[data-attack-state="ready"]');
+
+  const responseLayouts = [];
+  const spectatorLifecycle = {};
+  let spectatorResumeUrl;
+  for (let link = 1; link <= 7; link += 1) {
+    const page = link % 2 ? secondPage : firstPage;
+    await waitForPage(cdp, page, link === 1 ? visibleExpression('#onlineResponse[open]')
+      : textMatchExpression('#onlineResponse[open] #responseTitle', `CL${link}`), `CL${link} opens on the expected seat`, options.timeoutMs);
+    if (link === 4) {
+      await spectatorPage.cdp.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 1, mobile: false });
+      await fill(cdp, spectatorPage, '#watchCode', roomCode);
+      await click(cdp, spectatorPage, '#watchJoinSubmit');
+      spectatorLifecycle.joined = await readSpectatorChain(spectatorPage, 3, 'pending', options.timeoutMs);
+      assert.equal(spectatorLifecycle.joined.covered, 4);
+      assert.match(spectatorLifecycle.joined.reply, /响应中/);
+      await waitForPage(cdp, firstPage, textMatchExpression('#onlineSpectatorCount', '观众 1'), 'mid-chain viewer count', options.timeoutMs);
+      spectatorResumeUrl = await waitForPage(cdp, spectatorPage,
+        `new URL(location.href).searchParams.get('room') === ${JSON.stringify(roomCode)} && location.href`,
+        'spectator room link records the joined room', options.timeoutMs);
+      await spectatorPage.cdp.send('Page.navigate', { url: 'about:blank' });
+      await waitForPage(cdp, firstPage, textMatchExpression('#onlineSpectatorCount', '观众 0'), 'only spectator leaves the connection', options.timeoutMs);
+      const timer = await evaluate(cdp, page, `document.querySelector('#responseCountdown').dataset.paused`);
+      assert.equal(timer, 'false', 'Observer disconnect must not pause the player response');
+    }
+    if (link === 6) {
+      await spectatorPage.cdp.send('Page.navigate', { url: spectatorResumeUrl });
+      await waitForPage(cdp, spectatorPage, visibleExpression('#watchBoard'), 'spectator automatically rejoins from the room link', options.timeoutMs);
+      await spectatorPage.cdp.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 1, mobile: false });
+      spectatorLifecycle.reconnected = await readSpectatorChain(spectatorPage, 5, 'pending', options.timeoutMs);
+      assert.equal(spectatorLifecycle.reconnected.covered, 2);
+      assert.match(spectatorLifecycle.reconnected.reply, /响应中/);
+      assert.equal(await evaluate(cdp, spectatorPage, visibleExpression('#watchStale')), false);
+      await waitForPage(cdp, firstPage, textMatchExpression('#onlineSpectatorCount', '观众 1'), 'reconnected viewer count', options.timeoutMs);
+      await evaluate(cdp, spectatorPage, `document.querySelector('#watchChainPanel').scrollIntoView({ block: 'start' })`);
+      const image = await spectatorPage.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+      await writeFile(path.join(options.artifactDir, `online-long-chain-spectator-reconnected-${roomCode}.png`), Buffer.from(image.data, 'base64'));
+    }
+    if (await evaluate(cdp, page, `document.querySelector('#responseActivate').disabled`)) {
+      await click(cdp, page, '#responseChoices button:not(:disabled)');
+    }
+    if (link === 7) {
+      for (const [width, height] of [[844, 390], [320, 568]]) {
+        responseLayouts.push(await checkLongChainOrder(cdp, page, width, height, options.timeoutMs));
+        const image = await page.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+        await writeFile(path.join(options.artifactDir, `online-long-chain-response-${width}x${height}-${roomCode}.png`), Buffer.from(image.data, 'base64'));
+      }
+    }
+    await click(cdp, page, '#responseActivate');
+  }
+
+  await firstPage.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  const resolution = await Promise.all([
+    checkLongChainResolutionLayout(cdp, firstPage, { width: 1440, height: 900, columns: [3] }, options, roomCode),
+    checkLongChainResolutionLayout(cdp, secondPage, { width: 320, height: 568, columns: [1] }, options, roomCode)
+  ]);
+  await Promise.all([firstPage, secondPage].map(page =>
+    waitForPage(cdp, page, `document.querySelector('#chainResolutionStage').hidden && document.querySelector('#actionStage').hidden`,
+      'live playback has cleared before replay', options.timeoutMs)));
+  const landscapeReplay = await Promise.all([
+    { page: firstPage, width: 480, columns: [2] }, { page: secondPage, width: 568, columns: [2, 3] }
+  ].map(async ({ page, width, columns }) => {
+    await page.cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 320, deviceScaleFactor: 1, mobile: false });
+    await waitForPage(cdp, page, `innerWidth === ${width} && innerHeight === 320`, 'short landscape playback viewport', options.timeoutMs);
+    await click(cdp, page, '#onlineToolsToggle');
+    await click(cdp, page, '#lastChainButton');
+    return checkLongChainResolutionLayout(cdp, page, { width, height: 320, columns, replay: true }, options, roomCode);
+  }));
+
+  await Promise.all([[firstPage, '#playerField'], [secondPage, '#aiField']].map(([page, field]) =>
+    waitForPage(cdp, page, `(() => {
+      return document.querySelector('#chainResolutionStage').hidden && !document.querySelector('#onlineResponse').open
+        && !document.querySelector('${field} .slot[data-card-uid]')
+        && ['#playerGraveCount', '#rivalGraveCount'].every(selector => document.querySelector(selector).textContent === '4')
+        && ['#playerPanel', '#aiPanel'].every(selector => document.querySelector(selector).textContent.includes('4000 / 4000'));
+    })()`, 'mirror trap destroys the knight and both players keep their LP', options.timeoutMs)));
+  const spectator = await waitForPage(cdp, spectatorPage, `(() => {
+    const players = [...document.querySelectorAll('.watch-player')];
+    const publicGraves = players.map(player => player.querySelector('details summary').textContent);
+    const lp = players.map(player => player.querySelector('.watch-lp').textContent);
+    return players.length === 2 && publicGraves.every(count => count.includes('公开墓地 4 张'))
+      && lp.every(value => value === '4000 LP')
+      ? { publicGraves, lp } : null;
+  })()`, 'spectator sees the same graves and LP after seven links', options.timeoutMs);
+  spectatorLifecycle.settled = await readSpectatorChain(spectatorPage, 7, 'resolved', options.timeoutMs);
+  assert.equal(spectatorLifecycle.settled.outcome, '《日冕骑士》的攻击被陷阱阻断');
+  assert.ok(spectatorLifecycle.settled.rows.every(row => row.status.endsWith(row.index % 2 ? '已生效' : `被 CL${row.index + 1} 无效`)));
+  for (const [seat, cardName] of [['p1', '日冕骑士'], ['p2', '镜光反制']]) {
+    const player = `.watch-player[data-seat="${seat}"]`;
+    await click(cdp, spectatorPage, `${player} details summary`);
+    const cards = await evaluate(cdp, spectatorPage, `[...document.querySelectorAll('${player} .watch-public-pile button')].map(button => button.textContent)`);
+    assert.deepEqual(cards.toSorted(), ['断链裁决', '断链裁决', '断链裁决', cardName].sort());
+    await click(cdp, spectatorPage, `${player} .watch-public-pile button:nth-child(${cards.indexOf(cardName) + 1})`);
+    await waitForPage(cdp, spectatorPage, textMatchExpression('#watchDetail[open] #watchDetailName', cardName), 'public grave detail opens', options.timeoutMs);
+    await click(cdp, spectatorPage, '#watchDetailClose');
+  }
+  await click(cdp, spectatorPage, '[data-public-report]');
+  const publicResult = await waitForPage(cdp, spectatorPage, `(() => {
+    const entries = [...document.querySelectorAll('.public-report [data-entries] li')].map(entry => entry.textContent);
+    return entries.some(entry => entry.includes('连锁结算完成')) ? entries.filter(entry => /CL[1-7] · 《.*》(未生效|结算)$/.test(entry)) : null;
+  })()`, 'ordered settlement in public report', options.timeoutMs);
+  assert.deepEqual(publicResult.map(entry => Number(entry.match(/CL(\d+)/)[1])), [7, 6, 5, 4, 3, 2, 1]);
+  await click(cdp, spectatorPage, '.public-report [data-close]');
+  await reloadPage(cdp, spectatorPage, options.timeoutMs);
+  spectatorLifecycle.afterReload = await readSpectatorChain(spectatorPage, 7, 'resolved', options.timeoutMs);
+  assert.deepEqual(spectatorLifecycle.afterReload.rows, spectatorLifecycle.settled.rows);
+  await evaluate(cdp, spectatorPage, `document.querySelector('#watchChainPanel').scrollIntoView({ block: 'start' })`);
+  const settledImage = await spectatorPage.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+  await writeFile(path.join(options.artifactDir, `online-long-chain-spectator-settled-${roomCode}.png`), Buffer.from(settledImage.data, 'base64'));
+  const reading = await checkSpectatorReading(firstPage, secondPage, spectatorPage, options, roomCode);
+  const reportPath = path.join(options.artifactDir, `online-long-chain-${roomCode}.json`);
+  await writeFile(reportPath, `${JSON.stringify({ roomCode, responseLayouts, resolution, landscapeReplay, spectator, spectatorLifecycle, publicResult, reading }, null, 2)}\n`);
+  console.log(`online-long-chain-smoke passed (${roomCode}, seven links, responsive order, canceled attack, spectator)`);
+}
+
 async function exerciseChainRhythm(firstPage, secondPage, spectatorPage, options, roomCode) {
   const settle = page => waitForPage(cdp, page, `document.querySelector('#actionStage').hidden && document.querySelector('#chainResolutionStage').hidden && document.querySelector('#phaseStage').hidden`, 'chain rhythm presentations completed', options.timeoutMs);
   const play = async (page, id) => {
@@ -1491,6 +2190,13 @@ async function exerciseChainRhythm(firstPage, secondPage, spectatorPage, options
     { page: secondPage, width: 480, panel: '#playerPanel', title: '决斗败北', resultLp: '#resultSelfLp', self: SECOND_PLAYER, rival: FIRST_PLAYER }
   ];
   await Promise.all(compactViews.map(({ page, width }) => page.cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 320, deviceScaleFactor: 1, mobile: false })));
+  await spectatorPage.cdp.send('Emulation.setDeviceMetricsOverride', { width: 480, height: 320, deviceScaleFactor: 1, mobile: false });
+  const spectatorMatchState = `(() => ({
+    viewport: [innerWidth, innerHeight], phase: document.querySelector('#watchPhase').textContent,
+    series: document.querySelector('#watchSeries').textContent,
+    lp: ['p1', 'p2'].map(seat => document.querySelector('.watch-player[data-seat="' + seat + '"] .watch-lp').textContent),
+    oldChainVisible: !document.querySelector('#watchChainPanel').hidden
+  }))()`;
   const compactHits = [];
   for (const lp of [600, 0]) {
     await nextRound();
@@ -1522,6 +2228,10 @@ async function exerciseChainRhythm(firstPage, secondPage, spectatorPage, options
   }
   const [compactLifeImpact, compactLethalImpact] = compactHits;
   await waitForPage(cdp, spectatorPage, textMatchExpression('#watchPhase', `${FIRST_PLAYER.name}获胜`), 'spectator sees the same winner', options.timeoutMs);
+  const spectatorResult = await evaluate(cdp, spectatorPage, spectatorMatchState);
+  assert.deepEqual(spectatorResult.viewport, [480, 320]);
+  assert.deepEqual(spectatorResult.lp, ['4000 LP', '0 LP']);
+  assert.match(spectatorResult.series, /第 1 局 · .* 1 : 0 /);
   const compactFinalResults = await Promise.all(compactViews.map(async ({ page, width, title, resultLp, self, rival }) => {
     await waitForPage(cdp, page, visibleExpression('#onlineResult[open]'), 'lethal hit finishes before result', options.timeoutMs);
     const result = await evaluate(cdp, page, `({
@@ -1566,7 +2276,26 @@ async function exerciseChainRhythm(firstPage, secondPage, spectatorPage, options
     await writeFile(screenshotPath, Buffer.from((await page.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })).data, 'base64'));
     return { width, summary, screenshotPath };
   }));
+  assert.equal(await evaluate(cdp, secondPage, `document.activeElement.id`), 'resultReview', 'The waiting rematch left focus outside the result');
+  assert.deepEqual(await evaluate(cdp, spectatorPage, spectatorMatchState), spectatorResult, 'One player agreeing to rematch changed the spectator result');
+  await click(cdp, secondPage, '#resultReview');
+  await click(cdp, secondPage, '#resultReopenButton');
+  assert.equal(await evaluate(cdp, secondPage, `document.activeElement.id`), 'resultReview', 'Reopening a waiting result focused the disabled rematch button');
+  await firstPage.cdp.send('Emulation.setDeviceMetricsOverride', { width: 480, height: 320, deviceScaleFactor: 1, mobile: false });
   await click(cdp, firstPage, '#resultRematch');
+  const rematchPlayers = await Promise.all([firstPage, secondPage].map(page => waitForPage(cdp, page, `(() => {
+    if (innerWidth !== 480 || !document.querySelector('#viewerSeatLabel').textContent.includes('第 2 局')) return null;
+    return { lp: ['#playerPanel', '#aiPanel'].map(selector => document.querySelector(selector + ' .life-value').textContent),
+      oldResultCleared: !document.querySelector('#onlineResult').open && document.querySelector('#resultReopenButton').hidden,
+      turn: document.querySelector('#turnLabel').textContent };
+  })()`, 'second duel replaces both compact player results', options.timeoutMs)));
+  assert.deepEqual(rematchPlayers, ['对手回合', '你的回合'].map(turn => ({ lp: ['4000 / 4000', '4000 / 4000'], oldResultCleared: true, turn })));
+  await waitForPage(cdp, spectatorPage, textMatchExpression('#watchSeries', '第 2 局'), 'spectator sees the round change after the second acceptance', options.timeoutMs);
+  const spectatorRematch = await evaluate(cdp, spectatorPage, spectatorMatchState);
+  assert.match(spectatorRematch.series, /第 2 局 · .* 1 : 0 /);
+  assert.match(spectatorRematch.phase, new RegExp(`^${SECOND_PLAYER.name}的回合`));
+  assert.deepEqual(spectatorRematch.lp, ['4000 LP', '4000 LP']);
+  assert.equal(spectatorRematch.oldChainVisible, false);
   await Promise.all(compactViews.map(({ page }) => page.cdp.send('Emulation.clearDeviceMetricsOverride')));
   await waitForPage(cdp, secondPage, textMatchExpression('#turnLabel', '你的回合'), 'timeout rematch defender setup', options.timeoutMs);
   await play(secondPage, 'mirror-snare');
@@ -1596,7 +2325,7 @@ async function exerciseChainRhythm(firstPage, secondPage, spectatorPage, options
   })`);
   assert.ok(Object.values(detailTimeout).every(Boolean), `Expired chain card inspector did not return to the settled duel: ${JSON.stringify(detailTimeout)}`);
   assert.match(await evaluate(cdp, secondPage, `document.querySelector('#playerPanel').textContent`), /4000 \/ 4000/);
-  await writeFile(path.join(options.artifactDir, `online-chain-rhythm-${roomCode}.json`), `${JSON.stringify({ roomCode, histories, playbackControls, responseDecisions, compactLifeImpact, compactLethalImpact, compactFinalResults, compactRematch, detailTimeout, responseDecisionLabels: true, rapidCommands: true, spectatorSynced: true, replayDidNotRepeatDamage: true, lethalResultWaited: true }, null, 2)}\n`);
+  await writeFile(path.join(options.artifactDir, `online-chain-rhythm-${roomCode}.json`), `${JSON.stringify({ roomCode, histories, playbackControls, responseDecisions, compactLifeImpact, compactLethalImpact, compactFinalResults, compactRematch, spectatorResult, rematchPlayers, spectatorRematch, detailTimeout, responseDecisionLabels: true, rapidCommands: true, spectatorSynced: true, replayDidNotRepeatDamage: true, lethalResultWaited: true }, null, 2)}\n`);
   console.log(`online-chain-rhythm-smoke passed (${roomCode}, four links, response priority, detail timeout, damage, replay, lethal result, spectator)`);
 }
 
@@ -2058,23 +2787,27 @@ try {
     waitForPage(cdp, firstPage, textMatchExpression("#spectatorStatus", "双方均已同意"), "1P spectator consent", options.timeoutMs),
     waitForPage(cdp, secondPage, textMatchExpression("#spectatorStatus", "双方均已同意"), "2P spectator consent", options.timeoutMs)
   ]);
-  await fill(cdp, spectatorPage, "#watchCode", roomCode);
-  await click(cdp, spectatorPage, "#watchJoinSubmit");
-  await Promise.all([
-    waitForPage(cdp, spectatorPage, visibleExpression("#watchBoard"), "public spectator board", options.timeoutMs),
-    waitForPage(cdp, firstPage, textMatchExpression("#onlineSpectatorCount", "观众 1"), "spectator count", options.timeoutMs)
-  ]);
+  if (!options.longChain) {
+    await fill(cdp, spectatorPage, "#watchCode", roomCode);
+    await click(cdp, spectatorPage, "#watchJoinSubmit");
+    await Promise.all([
+      waitForPage(cdp, spectatorPage, visibleExpression("#watchBoard"), "public spectator board", options.timeoutMs),
+      waitForPage(cdp, firstPage, textMatchExpression("#onlineSpectatorCount", "观众 1"), "spectator count", options.timeoutMs)
+    ]);
+  }
   await click(cdp, firstPage, "#readyButton");
   await click(cdp, secondPage, "#readyButton");
   await Promise.all([
-    waitForPage(cdp, firstPage, textMatchExpression("#hand .card", options.chainRhythm ? "断链裁决" : options.tributeChoices ? "坠星巨卫" : options.effectChoices ? "余烁归轨" : "双重召唤"), "1P fixed opening", options.timeoutMs),
-    waitForPage(cdp, secondPage, textMatchExpression("#hand .card", options.chainRhythm ? "镜光反制" : "弱化力场"), "2P fixed opening", options.timeoutMs),
-    waitForPage(cdp, spectatorPage, `(() => {
+    waitForPage(cdp, firstPage, textMatchExpression("#hand .card", options.chainRhythm || options.longChain ? "断链裁决" : options.tributeChoices ? "坠星巨卫" : options.effectChoices ? "余烁归轨" : "双重召唤"), "1P fixed opening", options.timeoutMs),
+    waitForPage(cdp, secondPage, textMatchExpression("#hand .card", options.chainRhythm || options.longChain ? "镜光反制" : "弱化力场"), "2P fixed opening", options.timeoutMs)
+  ]);
+  if (!options.longChain) {
+    await waitForPage(cdp, spectatorPage, `(() => {
       const board = document.querySelector("#watchPlayers");
       return document.querySelectorAll("#watchPlayers .watch-player").length === 2
         && (board?.textContent || "").includes("手牌 5 张（隐藏）");
-    })()`, "spectator hidden-hand board", options.timeoutMs)
-  ]);
+    })()`, "spectator hidden-hand board", options.timeoutMs);
+  }
 
   if (options.selectionExpiry) {
     await exerciseSelectionExpiry(firstPage, secondPage, spectatorPage, options, roomCode);
@@ -2083,6 +2816,8 @@ try {
     if (options.responseLoss === 'ack') await exercisePendingRecovery(firstPage, secondPage, options, roomCode);
   } else if (options.chainRhythm) {
     await exerciseChainRhythm(firstPage, secondPage, spectatorPage, options, roomCode);
+  } else if (options.longChain) {
+    await exerciseLongChain(firstPage, secondPage, spectatorPage, options, roomCode);
   } else if (options.tributeChoices) {
     await exerciseTributeChoices(firstPage, secondPage, spectatorPage, options, roomCode);
   } else if (options.effectChoices) {
@@ -2374,6 +3109,7 @@ try {
 
   await endTurn(cdp, firstPage, options.timeoutMs);
   await waitForPage(cdp, secondPage, `document.querySelector("#turnLabel")?.textContent?.trim() === "你的回合"`, "2P turn", options.timeoutMs);
+  handNavigationChecks.portraitTouch = await exercisePortraitHandTouch(cdp, secondPage, options.timeoutMs);
   handNavigationChecks.shortLandscape = await exerciseVerticalHandNavigation(cdp, secondPage, options.timeoutMs);
   assert.equal(await evaluate(cdp, secondPage, `!document.querySelector('#battleButton').disabled`), true, 'The follower could not enter battle on their first turn');
   openingTurn.followerCanEnterBattle = true;
@@ -2504,6 +3240,7 @@ try {
   await secondPage.cdp.send('Emulation.clearDeviceMetricsOverride');
   const responseTakeover = { closedReport: true, closedTimeline: true, focusEnteredResponse: true, responseScreenshotPath };
   const responseLayouts = await checkDialogLayouts(cdp, secondPage, '#onlineResponse', options, roomCode);
+  const responseBackground = await checkBackgroundResponse(cdp, secondPage, firstPage, options.timeoutMs);
 
   // Refresh must preserve the authenticated seat and pending response, without replaying history or applying damage.
   await reloadPage(cdp, secondPage, options.timeoutMs);
@@ -2655,6 +3392,7 @@ try {
   await reloadPage(cdp, secondPage, options.timeoutMs);
   await waitForPage(cdp, secondPage, visibleExpression("#onlineResult[open]"), "result restored after refresh", options.timeoutMs);
   assert.equal(await evaluate(cdp, secondPage, `document.querySelector("#resultRematch")?.disabled`), true, "Refresh lost an accepted rematch");
+  assert.equal(await evaluate(cdp, secondPage, `document.activeElement.id`), 'resultReview', 'Restoring an accepted rematch should focus the available review action');
   assert.match(await evaluate(cdp, secondPage, `document.querySelector("#resultRematchStatus")?.textContent || ""`), /你已接受再战/);
   await click(cdp, firstPage, "#resultRematch");
   await Promise.all([
@@ -2751,7 +3489,7 @@ try {
   await click(cdp, spectatorPage, "#watchLeave");
   await waitForPage(cdp, firstPage, textMatchExpression("#onlineSpectatorCount", "观众 0"), "spectator left count", options.timeoutMs);
   assert.equal(await evaluate(cdp, spectatorPage, visibleExpression("#watchBoard")), false, "Leaving spectator retained the public board");
-  const lifecycle = { refreshedPendingResponse: true, refreshedSpectator: true, restoredRematchAcceptance: true, secondPlayerSummoned: true, spectatorLeft: true, openingTurn, battleHandoff, keyboardField, attackPreviewReturn, inspectorCloseFocus, guidanceLayouts, publicReportLayouts, responseLayouts, responseTakeover, resultLayouts, resultTakeover, landscapeHeader, vitalsAfterDamage, vitalsScreenshot, browserFreezeResumed: true, beforeResume };
+  const lifecycle = { refreshedPendingResponse: true, refreshedSpectator: true, restoredRematchAcceptance: true, secondPlayerSummoned: true, spectatorLeft: true, openingTurn, battleHandoff, keyboardField, attackPreviewReturn, inspectorCloseFocus, guidanceLayouts, publicReportLayouts, responseLayouts, responseTakeover, responseBackground, resultLayouts, resultTakeover, landscapeHeader, vitalsAfterDamage, vitalsScreenshot, browserFreezeResumed: true, beforeResume };
   const reportPath = path.join(options.artifactDir, `online-action-stage-${roomCode}.json`);
   await writeFile(reportPath, `${JSON.stringify({ roomCode, screenshotPath, workspaceScreenshotPath, handFeedbackPath, pendingFeedback, fieldScreenshotPath, fieldCardLayout, handLayouts, inspectorLayouts, detailClickBoundary, ordinaryControls, handNavigationChecks, keyboardHand, monsterEffectsPath, attackChoicePath, attackChoiceLayouts, mobileLayout, selectionAppearance, firstStages, secondStages, rhythm, spectatorSummary, lifecycle }, null, 2)}\n`, "utf8");
   console.log(`online-browser-smoke passed (${roomCode}, consent spectator, queued action stage, refreshed trap response, 1200 damage, refreshed rematch, 2P summon)`);
