@@ -257,7 +257,36 @@ body[data-online-status] #hand > .card:is(:hover, .selected) { transform: none; 
   body[data-online-status]:is([data-duel-selection="hand"], [data-duel-selection="target"]) :is(#hand > .card, .hand-drag-ghost) :is(.stats, .stat) { height: 14px; font-size: 9px; }
 }
 
-.hand-reorder-grip { display: none; }
+.hand-reorder-grip {
+  display: none;
+  grid-area: grip;
+  place-items: center;
+  border: 1px solid rgba(159,183,203,.2);
+  border-radius: 4px;
+  background: rgba(17,29,41,.8);
+  color: #b1c4d3;
+  font-size: 16px;
+  cursor: grab;
+  touch-action: none;
+}
+
+@media (orientation: portrait) and (max-width: 720px) {
+  body[data-online-status] #hand > .card.hand-direct-reorder { touch-action: pan-x; }
+  .hand-reorder-grip { display: grid; }
+  body[data-online-status] :is(#hand > .card, .hand-drag-ghost) {
+    grid-template-columns: 36px minmax(0,1fr) 44px;
+    grid-template-areas: "head head head" "art art art" "summary summary summary" "grip stats stats" "grip action detail";
+  }
+  body[data-online-status] :is(#hand > .card, .hand-drag-ghost):not(.monster) {
+    grid-template-areas: "head head head" "art art art" "grip summary summary" "grip action detail";
+  }
+  body[data-online-status]:is([data-duel-selection="hand"], [data-duel-selection="target"]) :is(#hand > .card, .hand-drag-ghost) {
+    grid-template-areas: "head head head" "grip summary summary" "grip stats stats" "grip action detail";
+  }
+  body[data-online-status]:is([data-duel-selection="hand"], [data-duel-selection="target"]) :is(#hand > .card, .hand-drag-ghost):not(.monster) {
+    grid-template-areas: "head head head" "grip summary summary" "grip action detail";
+  }
+}
 
 @media (orientation: landscape) and (max-height: 400px) and (max-width: 1040px) {
   body[data-online-status] #app #handPanel {
@@ -310,18 +339,7 @@ body[data-online-status] #hand > .card:is(:hover, .selected) { transform: none; 
     grid-template-rows: 16px 14px;
   }
   body[data-online-status] #hand > .card.hand-direct-reorder { touch-action: pan-y; }
-  .hand-reorder-grip {
-    grid-area: grip;
-    display: grid;
-    place-items: center;
-    border: 1px solid rgba(159,183,203,.2);
-    border-radius: 4px;
-    background: rgba(17,29,41,.8);
-    color: #b1c4d3;
-    font-size: 16px;
-    cursor: grab;
-    touch-action: none;
-  }
+  .hand-reorder-grip { display: grid; }
   body[data-online-status][data-duel-selection] :is(#hand > .card, .hand-drag-ghost) .card-head { height: 16px; min-height: 0; }
   body[data-online-status][data-duel-selection] :is(#hand > .card, .hand-drag-ghost) .card-name { font-size: 12px; }
   body[data-online-status][data-duel-selection] :is(#hand > .card, .hand-drag-ghost) :is(.art, .monster .hand-summary) { display: none; }

@@ -444,21 +444,75 @@ async function exerciseHandNavigation(cdp, page, timeoutMs, { selectLast = false
   return { turn: before.turn, firstRange: before.range, lastRange: end.range, detailsPreservedScroll: true, selectionPreservedScroll: selectLast, screenshotPath };
 }
 
-async function exerciseVerticalHandNavigation(cdp, page, timeoutMs) {
-  const idsExpression = `[...document.querySelectorAll('#hand > .card')].map(card => card.dataset.cardUid)`;
-  const atEnd = `(() => { const hand = document.querySelector('#hand'); return hand.scrollTop > 2 && hand.scrollHeight - hand.clientHeight - hand.scrollTop <= 2; })()`;
-  const point = (selector) => evaluate(cdp, page, `(() => {
+async function touchPoint(cdp, page, selector) {
+  return evaluate(cdp, page, `(() => {
     const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
     return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
   })()`);
-  const slide = async (start, end) => {
-    await page.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
-    for (const fraction of [0.25, 0.5, 0.75, 1]) {
-      const y = Math.round(start.y + (end.y - start.y) * fraction);
-      await page.cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start.x, y }] });
-    }
-    await page.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  };
+}
+
+async function moveTouch(page, start, end) {
+  await page.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
+  for (const fraction of [0.25, 0.5, 0.75, 1]) {
+    const x = Math.round(start.x + (end.x - start.x) * fraction);
+    const y = Math.round(start.y + (end.y - start.y) * fraction);
+    await page.cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+  }
+}
+
+function endTouch(page) {
+  return page.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+async function tapTouch(cdp, page, selector) {
+  const point = await touchPoint(cdp, page, selector);
+  await page.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  await endTouch(page);
+}
+
+async function exercisePortraitHandTouch(cdp, page, timeoutMs) {
+  const idsExpression = `[...document.querySelectorAll('#hand > .card')].map(card => card.dataset.cardUid)`;
+  const cleanHand = `!document.querySelector('#hand.is-reordering, .hand-drag-ghost, .hand-insertion-placeholder')`;
+  const revision = `document.querySelector('#app').dataset.revision`;
+  await page.cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+  await page.cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  try {
+    await waitForPage(cdp, page, `innerWidth === 390 && document.querySelector('#hand > .card:nth-child(6)') && document.querySelector('#phaseStage').hidden`, 'six cards in portrait', timeoutMs);
+    const handOrder = await evaluate(cdp, page, idsExpression);
+    await evaluate(cdp, page, `document.querySelector('#hand').focus({ preventScroll: true })`);
+    await pressPageKey(page, 'Home', 'Home', 36);
+    await waitForPage(cdp, page, `document.querySelector('#hand').scrollLeft <= 1`, 'portrait hand starts at the first card', timeoutMs);
+    const startingRevision = await evaluate(cdp, page, revision);
+    await tapTouch(cdp, page, '#hand > .card:first-child .card-head');
+    const selected = await waitForPage(cdp, page, `document.querySelector('#hand > .card.selected')?.dataset.cardUid`, 'tapping a card selects it', timeoutMs);
+    assert.equal(selected, handOrder[0]);
+    await tapTouch(cdp, page, '#choiceCancelBtn');
+    await waitForPage(cdp, page, `document.body.dataset.duelSelection === 'none'`, 'touch can cancel the selected card', timeoutMs);
+    assert.equal(await evaluate(cdp, page, revision), startingRevision, 'Selecting or canceling a card sent a server action');
+
+    const grip = await touchPoint(cdp, page, '#hand > .card:nth-child(2) .hand-reorder-grip');
+    const target = await touchPoint(cdp, page, '#hand > .card:first-child .hand-reorder-grip');
+    await moveTouch(page, grip, target);
+    await waitForPage(cdp, page, visibleExpression('.hand-drag-ghost'), 'moving the grip previews the new position', timeoutMs);
+    await endTouch(page);
+    const reordered = [handOrder[1], handOrder[0], ...handOrder.slice(2)];
+    await waitForPage(cdp, page, `JSON.stringify(${idsExpression}) === ${JSON.stringify(JSON.stringify(reordered))} && ${cleanHand}`, 'only the grip reorders the portrait hand', timeoutMs);
+    const swipe = await touchPoint(cdp, page, '#hand > .card:nth-child(2) .card-head');
+    await moveTouch(page, swipe, { x: swipe.x - 154, y: swipe.y });
+    await endTouch(page);
+    await waitForPage(cdp, page, `document.querySelector('#hand').scrollLeft > 2`, 'swiping on the portrait card face moves the hand', timeoutMs);
+    assert.deepEqual(await evaluate(cdp, page, idsExpression), reordered, 'Swipe changed the portrait hand order');
+    assert.equal(await evaluate(cdp, page, `${cleanHand} && document.body.dataset.duelSelection === 'none'`), true, 'Swipe opened a card action or left a drag preview');
+    return { touchScrolled: true, touchSelected: true, selectedThenCanceled: true, touchReordered: true };
+  } finally {
+    await page.cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await page.cdp.send('Emulation.clearDeviceMetricsOverride');
+  }
+}
+
+async function exerciseVerticalHandNavigation(cdp, page, timeoutMs) {
+  const idsExpression = `[...document.querySelectorAll('#hand > .card')].map(card => card.dataset.cardUid)`;
+  const atEnd = `(() => { const hand = document.querySelector('#hand'); return hand.scrollTop > 2 && hand.scrollHeight - hand.clientHeight - hand.scrollTop <= 2; })()`;
   await page.cdp.send('Emulation.setDeviceMetricsOverride', { width: 568, height: 320, deviceScaleFactor: 1, mobile: false });
   await page.cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
   try {
@@ -469,8 +523,9 @@ async function exerciseVerticalHandNavigation(cdp, page, timeoutMs) {
     await waitForPage(cdp, page, atEnd, 'End reaches the bottom row', timeoutMs);
     await pressPageKey(page, 'Home', 'Home', 36);
     await waitForPage(cdp, page, `document.querySelector('#hand').scrollTop <= 1`, 'Home returns to the top row', timeoutMs);
-    const swipe = await point('#hand > .card:nth-child(4) .card-head');
-    await slide(swipe, { y: swipe.y - 105 });
+    const swipe = await touchPoint(cdp, page, '#hand > .card:nth-child(4) .card-head');
+    await moveTouch(page, swipe, { x: swipe.x, y: swipe.y - 105 });
+    await endTouch(page);
     await waitForPage(cdp, page, atEnd, 'swiping from a card scrolls the hand', timeoutMs);
     assert.deepEqual(await evaluate(cdp, page, idsExpression), ids, 'Browsing changed the hand order');
     await click(cdp, page, '#hand > .card:last-child .card-detail-entry');
@@ -490,13 +545,32 @@ async function exerciseVerticalHandNavigation(cdp, page, timeoutMs) {
         return box.left >= frame.left - 1 && box.right <= frame.right + 1 && box.top >= frame.top - 1 && box.bottom <= frame.bottom + 1;
       })()`, 'returning after rotation reveals the same hand card', timeoutMs);
     }
-    const grip = await point('#hand > .card:last-child .hand-reorder-grip');
-    const target = await point('#hand > .card:nth-last-child(2) .hand-reorder-grip');
-    await slide(grip, { y: target.y - 8 });
+    const grip = await touchPoint(cdp, page, '#hand > .card:last-child .hand-reorder-grip');
+    const target = await touchPoint(cdp, page, '#hand > .card:nth-last-child(2) .hand-reorder-grip');
+    await moveTouch(page, grip, { x: grip.x, y: target.y - 8 });
+    await endTouch(page);
     const reordered = [...ids.slice(0, -2), ids.at(-1), ids.at(-2)];
     await waitForPage(cdp, page, `JSON.stringify(${idsExpression}) === ${JSON.stringify(JSON.stringify(reordered))}`, 'dragging the grip reorders two cards', timeoutMs);
     assert.equal(await evaluate(cdp, page, `${atEnd} && document.querySelector('#choiceActions').hidden`), true, 'Reordering moved the list or opened a card action');
-    return { cardCount: ids.length, keyboardReachedEnds: true, touchScrolled: true, detailsPreservedScroll: true, rotationRestoredCard: true, touchReorderedAtEnd: true };
+    const board = `(() => ({
+      turn: document.body.dataset.duelTurn, phase: document.body.dataset.duelPhase,
+      lp: [...document.querySelectorAll('#playerPanel .life-value, #aiPanel .life-value')].map(value => value.textContent),
+      occupied: [...document.querySelectorAll('#playerField .slot:not(.empty), #playerTraps .trap-slot:not(.empty)')].map(slot => slot.dataset.index)
+    }))()`;
+    const boardBeforeFreeze = await evaluate(cdp, page, board);
+    await moveTouch(page, grip, { x: grip.x, y: target.y - 8 });
+    await waitForPage(cdp, page, visibleExpression('.hand-drag-ghost'), 'the second drag is held before the page freezes', timeoutMs);
+    const cleanHand = `!document.querySelector('#hand.is-reordering, .hand-drag-ghost, .hand-insertion-placeholder')`;
+    assert.equal(await evaluate(cdp, page, `(() => { document.dispatchEvent(new Event('freeze')); return ${cleanHand}; })()`), true,
+      'Freeze left a drag preview behind');
+    await page.cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    await evaluate(cdp, page, `document.dispatchEvent(new Event('resume'))`);
+    await waitForPage(cdp, page, `${cleanHand}
+      && document.body.dataset.onlineConnection === 'connected' && !document.querySelector('#recoveryBrief').hidden`, 'resume cancels the held drag and recovers the board', timeoutMs);
+    assert.deepEqual(await evaluate(cdp, page, idsExpression), reordered, 'Returning from background committed an abandoned drag');
+    assert.deepEqual(await evaluate(cdp, page, board), boardBeforeFreeze, 'Returning from background changed the turn, LP, or field');
+    await click(cdp, page, '#recoveryContinue');
+    return { cardCount: ids.length, keyboardReachedEnds: true, touchScrolled: true, detailsPreservedScroll: true, rotationRestoredCard: true, touchReorderedAtEnd: true, frozenDragCanceled: true };
   } finally {
     await page.cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
     await page.cdp.send('Emulation.clearDeviceMetricsOverride');
@@ -966,6 +1040,42 @@ async function reconnectDuringResponse(responder, rival, options, roomCode) {
   await installStageObserver(cdp, rival);
   if (await evaluate(cdp, rival, visibleExpression('#recoveryContinue'))) await click(cdp, rival, '#recoveryContinue');
   return { frozen, resumed };
+}
+
+async function checkBackgroundResponse(cdp, responder, rival, timeoutMs) {
+  const clock = `Number(document.querySelector('#responseCountdown').textContent.match(/([0-9]+) 秒/)?.[1] || 0)`;
+  const snapshot = `(() => ({
+    seconds: ${clock},
+    paused: document.querySelector('#responseCountdown').dataset.paused === 'true',
+    choice: document.querySelector('#responseChoices button[aria-pressed="true"]')?.dataset.trapChoiceIndex,
+    title: document.querySelector('#responseTitle').textContent,
+    lp: ['#playerPanel', '#aiPanel'].map(selector => document.querySelector(selector + ' .life-value').textContent)
+  }))()`;
+  await responder.cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+  const before = await waitForPage(cdp, responder, `(() => {
+    const state = ${snapshot};
+    return state.seconds > 3 && !state.paused && state;
+  })()`, 'active countdown is visible before backgrounding the responder', timeoutMs);
+  assert.equal(before.choice, '0', 'The single response trap was not selected');
+  await evaluate(cdp, responder, `document.dispatchEvent(new Event('freeze'))`);
+  let rivalSeconds;
+  try {
+    rivalSeconds = await waitForPage(cdp, rival, `(() => {
+      const seconds = ${clock};
+      return document.querySelector('#responseCountdown').dataset.paused === 'false' && seconds > 0 && seconds < ${before.seconds} && seconds;
+    })()`, 'the healthy connection keeps the response clock moving in background', Math.min(timeoutMs, 5000));
+  } finally {
+    await evaluate(cdp, responder, `document.dispatchEvent(new Event('resume'))`);
+  }
+  const after = await waitForPage(cdp, responder, `(() => {
+    const state = ${snapshot};
+    return document.querySelector('#onlineResponse').open && !document.querySelector('#responseActivate').disabled
+      && document.body.dataset.onlineConnection === 'connected' && state.seconds > 0 && state.seconds < ${before.seconds} && state;
+  })()`, 'returning to the response reconciles its clock and controls', timeoutMs);
+  assert.ok(after.seconds < before.seconds && !after.paused, 'Returning restarted or paused the response clock');
+  assert.deepEqual({ ...after, seconds: before.seconds }, before, 'Backgrounding changed the trap, response window, or LP');
+  await responder.cdp.send('Emulation.clearDeviceMetricsOverride');
+  return { before, rivalSeconds, after };
 }
 
 async function recoverLostResponseRequest(attacker, defender, selectedTrapIndex, timeoutMs) {
@@ -2969,6 +3079,7 @@ try {
 
   await endTurn(cdp, firstPage, options.timeoutMs);
   await waitForPage(cdp, secondPage, `document.querySelector("#turnLabel")?.textContent?.trim() === "你的回合"`, "2P turn", options.timeoutMs);
+  handNavigationChecks.portraitTouch = await exercisePortraitHandTouch(cdp, secondPage, options.timeoutMs);
   handNavigationChecks.shortLandscape = await exerciseVerticalHandNavigation(cdp, secondPage, options.timeoutMs);
   assert.equal(await evaluate(cdp, secondPage, `!document.querySelector('#battleButton').disabled`), true, 'The follower could not enter battle on their first turn');
   openingTurn.followerCanEnterBattle = true;
@@ -3099,6 +3210,7 @@ try {
   await secondPage.cdp.send('Emulation.clearDeviceMetricsOverride');
   const responseTakeover = { closedReport: true, closedTimeline: true, focusEnteredResponse: true, responseScreenshotPath };
   const responseLayouts = await checkDialogLayouts(cdp, secondPage, '#onlineResponse', options, roomCode);
+  const responseBackground = await checkBackgroundResponse(cdp, secondPage, firstPage, options.timeoutMs);
 
   // Refresh must preserve the authenticated seat and pending response, without replaying history or applying damage.
   await reloadPage(cdp, secondPage, options.timeoutMs);
@@ -3346,7 +3458,7 @@ try {
   await click(cdp, spectatorPage, "#watchLeave");
   await waitForPage(cdp, firstPage, textMatchExpression("#onlineSpectatorCount", "观众 0"), "spectator left count", options.timeoutMs);
   assert.equal(await evaluate(cdp, spectatorPage, visibleExpression("#watchBoard")), false, "Leaving spectator retained the public board");
-  const lifecycle = { refreshedPendingResponse: true, refreshedSpectator: true, restoredRematchAcceptance: true, secondPlayerSummoned: true, spectatorLeft: true, openingTurn, battleHandoff, keyboardField, attackPreviewReturn, inspectorCloseFocus, guidanceLayouts, publicReportLayouts, responseLayouts, responseTakeover, resultLayouts, resultTakeover, landscapeHeader, vitalsAfterDamage, vitalsScreenshot, browserFreezeResumed: true, beforeResume };
+  const lifecycle = { refreshedPendingResponse: true, refreshedSpectator: true, restoredRematchAcceptance: true, secondPlayerSummoned: true, spectatorLeft: true, openingTurn, battleHandoff, keyboardField, attackPreviewReturn, inspectorCloseFocus, guidanceLayouts, publicReportLayouts, responseLayouts, responseTakeover, responseBackground, resultLayouts, resultTakeover, landscapeHeader, vitalsAfterDamage, vitalsScreenshot, browserFreezeResumed: true, beforeResume };
   const reportPath = path.join(options.artifactDir, `online-action-stage-${roomCode}.json`);
   await writeFile(reportPath, `${JSON.stringify({ roomCode, screenshotPath, workspaceScreenshotPath, handFeedbackPath, pendingFeedback, fieldScreenshotPath, fieldCardLayout, handLayouts, inspectorLayouts, detailClickBoundary, ordinaryControls, handNavigationChecks, keyboardHand, monsterEffectsPath, attackChoicePath, attackChoiceLayouts, mobileLayout, selectionAppearance, firstStages, secondStages, rhythm, spectatorSummary, lifecycle }, null, 2)}\n`, "utf8");
   console.log(`online-browser-smoke passed (${roomCode}, consent spectator, queued action stage, refreshed trap response, 1200 damage, refreshed rematch, 2P summon)`);
