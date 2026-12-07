@@ -10,7 +10,9 @@ const DEFAULT_VIRTUAL_TIME_BUDGET_MS = 60000;
 const SMOKE_VIRTUAL_BUDGETS = {
   "trio-gauntlet-demo": 240000,
   "trio-ascension-attack-opening": 240000,
-  "trio-ascension-hold-opening": 240000
+  "trio-ascension-hold-opening": 240000,
+  "trio-ascension-attack-rebuild": 360000,
+  "trio-ascension-hold-rebuild": 360000
 };
 const SMOKE_VIEWPORTS = {
   "spectator-layout-desktop": { width: 1920, height: 1080 },
@@ -66,6 +68,8 @@ const DEFAULT_SMOKES = [
   "trio-staged-tribute-planning-basic",
   "trio-live-turn-replanning-basic",
   "trio-omega-ascension-opening-basic",
+  "trio-star-rebuild-hold",
+  "trio-star-rebuild-cut",
   "trio-phase-transition-basic",
   "trio-adaptive-counter-basic",
   "trio-backrow-counter-basic",

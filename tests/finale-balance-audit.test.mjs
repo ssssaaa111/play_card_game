@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   analyzeFinaleBalance,
+  compareAscensionRebuildRuns,
   summarizeAscensionDuel,
   summarizeAscensionRuns,
   summarizeFinalePressureSamples,
@@ -48,6 +49,45 @@ test("ascension audit separates actual tributes, opening disruption and gods abs
   assert.deepEqual(summary.tributeKinds, { normal: 1, token: 1, fusion: 1 });
   assert.deepEqual(summary.gods[sun], { games: 1, rate: 0.5, averageFirstAiTurn: 1 });
   assert.deepEqual(summary.gods[moon], { games: 0, rate: 0, averageFirstAiTurn: null });
+});
+
+test("rebuild audit attributes removals after Moon and identifies a draw from the original shuffled tail", () => {
+  const cards = {
+    moon: { templateId: "trio-moon-warden", type: "monster", ownerId: "ai" },
+    star: { templateId: "trio-star-herald", type: "monster", ownerId: "ai" },
+    runner: { templateId: "spark-runner", type: "monster", ownerId: "player" },
+    novice: { templateId: "nova-squire", type: "monster", ownerId: "ai" }
+  };
+  const report = summarizeAscensionDuel([
+    { type: "TURN_STARTED", playerId: "ai" },
+    { type: "CARDS_DRAWN", playerId: "ai", cardIds: ["returned"], count: 13 },
+    { type: "MONSTER_SUMMONED", playerId: "ai", cardId: "moon", summonType: "tribute" },
+    { type: "CARD_CREATED", cardId: "token", card: { templateId: "spark-fragment-token", type: "monster", ownerId: "ai" } },
+    { type: "CARD_DESTROYED", playerId: "ai", cardId: "token", sourceCardId: "runner" },
+    { type: "TURN_STARTED", playerId: "ai" },
+    { type: "CARDS_DRAWN", playerId: "ai", cardIds: ["original-tail"], count: 1 },
+    { type: "MONSTER_SUMMONED", playerId: "ai", cardId: "star", summonType: "tribute" },
+    { type: "CARD_DESTROYED", playerId: "ai", cardId: "novice", sourceCardId: "runner" }
+  ], cards, { tailCardIds: new Set(["original-tail"]) });
+
+  assert.equal(report.aiCardsDrawn, 14);
+  assert.equal(report.firstTailDrawAiTurn, 2);
+  assert.deepEqual(report.rebuildBodiesDestroyed, [{ cardId: "spark-fragment-token", aiTurnsElapsed: 1 }]);
+});
+
+test("rebuild comparison reports an exact delay only for matching checkpoints and observed Star deployments", () => {
+  const checkpoint = { aiTurns: 4, player: { lp: 2400 }, ai: { lp: 5300 } };
+  const hold = { seed: 20, rebuildCheckpoint: checkpoint, rebuildBodiesDestroyed: [], deployments: [{ god: "trio-star-herald", aiTurn: 7 }] };
+  const attack = {
+    ...hold,
+    aiTurns: 9,
+    rebuildBodiesDestroyed: [{ cardId: "nova-squire" }],
+    deployments: [{ god: "trio-star-herald", aiTurn: 9 }]
+  };
+  assert.equal(compareAscensionRebuildRuns(attack, hold).exactDelay, 2);
+  assert.equal(compareAscensionRebuildRuns({ ...attack, rebuildCheckpoint: null }, hold).exactDelay, null);
+  assert.equal(compareAscensionRebuildRuns({ ...attack, deployments: [], rebuildStop: "observation-limit" }, hold).minimumDelay, 3);
+  assert.equal(compareAscensionRebuildRuns({ ...attack, deployments: [], rebuildStop: "game-over" }, hold).minimumDelay, null);
 });
 
 test("finale pressure metrics distinguish effective attacks, trap exchanges, and censored survival", () => {

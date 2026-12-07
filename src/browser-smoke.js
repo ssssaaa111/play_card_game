@@ -5,7 +5,7 @@ import { projectMachineStateFromEvents } from './game-engine.js';
 import { selectionStateSnapshot } from './selection-state.js';
 import { campaignDefinitions } from './campaign.js';
 import { readCustomDecks, serializeCustomDeckBackup } from './custom-decks.js';
-import { deckPresets, library } from './data.js';
+import { deckPresets, library, scenarioSetups } from './data.js';
 import { evaluateScenarioObjectives } from './scenario-triggers.js';
 import { describeBattleOutcome } from './battle.js';
 import { buildEngineStateFromUiState } from './engine-adapter.js';
@@ -1279,6 +1279,48 @@ async function runTrioOmegaAscensionOpeningBasicSmoke(ctx) {
     throw new Error(`${smokeName}: opening and first-descent story beats must fire. ${smokeDebug(ctx)}`);
   }
   setSmokeStatus("passed", smokeName);
+}
+
+async function runTrioStarRebuildSmoke(ctx, cutTribute) {
+  const smokeName = cutTribute ? "trio-star-rebuild-cut" : "trio-star-rebuild-hold";
+  setSmokeStatus("running", smokeName);
+  await startSmokeDuel(ctx, "trioStarRebuildPlanning");
+  const initialCards = buildEngineStateFromUiState(ctx.state).cards;
+  const moon = ctx.state.ai.field.find((card) => card?.id === "trio-moon-warden");
+  const target = ctx.state.ai.field.find((card) => card?.id === "nova-squire");
+  if (!moon || !target || ctx.state.ai.field.filter(Boolean).length !== 4) {
+    throw new Error(`${smokeName}: missing the matched post-Moon board`);
+  }
+  if (cutTribute) {
+    clickSmokeElement(fieldCard(ctx.els, "player", "solar-vanguard"), `${smokeName}: select attacker`);
+    await waitForSmoke(() => fieldCard(ctx.els, "ai", "nova-squire")?.classList.contains("attack-target"), `${smokeName}: Nova becomes attackable`);
+    clickSmokeElement(fieldCard(ctx.els, "ai", "nova-squire"), `${smokeName}: destroy one tribute`);
+    await waitForSmoke(() => ctx.state.gameEvents.some((event) => event.type === "CARD_DESTROYED" && event.cardId === target.uid), `${smokeName}: tribute is destroyed`);
+  }
+
+  await finishPlayerTurn(ctx);
+  if (cutTribute) {
+    await waitForSmoke(() => ctx.state.turn === "player" && ctx.state.phase === "main", `${smokeName}: first rebuild turn ends`, 32000);
+    if (ctx.state.ai.field.some((card) => card?.id === "trio-star-herald")) {
+      throw new Error(`${smokeName}: Star bypassed the missing third tribute`);
+    }
+    await finishPlayerTurn(ctx);
+  }
+  await waitForSmoke(
+    () => ctx.state.ai.field.some((card) => card?.id === "trio-star-herald"),
+    `${smokeName}: Star is summoned`,
+    32000
+  );
+  const { summarizeAscensionDuel } = await import('./finale-balance-audit.js');
+  const report = summarizeAscensionDuel(ctx.state.gameEvents, initialCards);
+  const star = report.deployments.find(({ god }) => god === "trio-star-herald");
+  const expectedTurn = cutTribute ? 2 : 1;
+  const tokens = star?.tributes.filter(({ kind }) => kind === "token").length;
+  if (star?.aiTurn !== expectedTurn || star.tributes.length !== 3 || tokens !== (cutTribute ? 2 : 0) ||
+    report.convergences || !ctx.state.ai.field.some((card) => card?.uid === moon.uid)) {
+    throw new Error(`${smokeName}: incorrect Star timing or tribute sources ${JSON.stringify(report)}`);
+  }
+  setSmokeStatus("passed", `Star AI turn ${star.aiTurn}, ${tokens} token tributes`);
 }
 
 async function runTrioAdaptiveCounterBasicSmoke(ctx) {
@@ -6649,6 +6691,27 @@ function finaleAutopilotSignature(state) {
   ]);
 }
 
+function ascensionRebuildCheckpoint(state, aiTurns) {
+  function duelistSnapshot(duelist) {
+    return {
+      lp: duelist.lp,
+      deck: cardIds(duelist.deck),
+      hand: cardIds(duelist.hand),
+      grave: cardIds(duelist.grave),
+      traps: cardIds(duelist.traps),
+      field: duelist.field.map((card) => card && {
+        id: card.id,
+        mode: card.mode,
+        tempAtk: card.tempAtk,
+        tempDef: card.tempDef,
+        battleWear: card.battleWear,
+        destructionProtectionUsed: card.destructionProtectionUsed
+      })
+    };
+  }
+  return { aiTurns, player: duelistSnapshot(state.player), ai: duelistSnapshot(state.ai) };
+}
+
 function emptyPlayerFieldSlotEl(els) {
   for (let index = 0; index < 5; index += 1) {
     const slot = fieldSlot(els, "player", index);
@@ -6784,13 +6847,18 @@ async function autopilotPlayHandCard(ctx, smokeName) {
   return false;
 }
 
-async function autopilotAttack(ctx, smokeName, { avoidLosingAttacks = false } = {}) {
+async function autopilotAttack(ctx, smokeName, {
+  avoidLosingAttacks = false,
+  allowDirect = true,
+  allowTarget = () => true
+} = {}) {
   if (!ctx.currentPlayerActions().attack) return false;
   const ready = ctx.state.player.field.filter((card) => card && !card.used && card.mode !== "defense");
   const opponent = ctx.state.ai.field.filter(Boolean);
+  if (!allowDirect && !opponent.length) return false;
   const canRemove = (attacker, target) => {
     const outcome = describeBattleOutcome(attacker, target);
-    return outcome.destroysTarget && !outcome.destroysAttacker;
+    return allowTarget(target) && outcome.destroysTarget && !outcome.destroysAttacker;
   };
   const attacker = avoidLosingAttacks && opponent.length
     ? ready.find((card) => opponent.some((target) => canRemove(card, target)))
@@ -6812,7 +6880,7 @@ async function autopilotAttack(ctx, smokeName, { avoidLosingAttacks = false } = 
     !avoidLosingAttacks || opponent.some((card) => card.uid === element.dataset.cardUid && canRemove(attacker, card)));
   if (target) {
     clickSmokeElement(target.querySelector(".card"), `${smokeName}: attack target`);
-  } else if (ctx.els.aiPanel?.classList.contains("direct-target")) {
+  } else if (allowDirect && ctx.els.aiPanel?.classList.contains("direct-target")) {
     clickSmokeElement(ctx.els.aiPanel, `${smokeName}: direct attack`);
   } else {
     return false;
@@ -6829,22 +6897,29 @@ async function autopilotAttack(ctx, smokeName, { avoidLosingAttacks = false } = 
   return true;
 }
 
-async function runFinaleAutopilotSmoke(ctx, { smokeName = "finale-autopilot", openingAttack } = {}) {
+async function runFinaleAutopilotSmoke(ctx, { smokeName = "finale-autopilot", openingAttack, rebuildAttack } = {}) {
   const ascension = openingAttack !== undefined;
+  const observeRebuild = rebuildAttack !== undefined;
   setSmokeStatus("running", smokeName);
   await startSmokeDuel(ctx, ascension ? "protagonistTrioOmegaAscension" : "protagonistTrioOmegaFull");
   const initialCards = ascension ? buildEngineStateFromUiState(ctx.state).cards : null;
   const initialLp = ascension ? { player: ctx.state.player.lp, ai: ctx.state.ai.lp } : null;
+  const initialOpponentDraws = ctx.state.gameEvents.filter((event) => event.type === "CARDS_DRAWN" && event.playerId === "ai")
+    .reduce((total, event) => total + event.count, 0);
+  const fixedDrawsRemaining = scenarioSetups.protagonistTrioOmegaAscension.aiDeckShuffleRange[0] - initialOpponentDraws;
+  const tailCardIds = new Set(ascension ? ctx.state.ai.deck.slice(fixedDrawsRemaining).map((card) => card.uid) : []);
   const startedAt = Date.now();
   let idle = 0;
   let lastSignature = finaleAutopilotSignature(ctx.state);
   let steps = 0;
   let playerTurns = 0;
+  let rebuildStop = null;
+  let rebuildCheckpoint = null;
 
   while (!ctx.state.gameOver) {
     steps += 1;
     if (steps > 500) throw new Error(`${smokeName}: step limit. ${smokeDebug(ctx)}`);
-    if (Date.now() - startedAt > (ascension ? 220000 : 50000)) throw new Error(`${smokeName}: time limit. ${smokeDebug(ctx)}`);
+    if (Date.now() - startedAt > (observeRebuild ? 340000 : ascension ? 220000 : 50000)) throw new Error(`${smokeName}: time limit. ${smokeDebug(ctx)}`);
     if (await respondToOpenChain(ctx, smokeName)) continue;
     if (ascension && ctx.els.aiRevealModal?.classList.contains("show") && !ctx.els.aiRevealContinue.disabled) {
       clickSmokeElement(ctx.els.aiRevealContinue, `${smokeName}: continue opponent reveal`);
@@ -6875,11 +6950,32 @@ async function runFinaleAutopilotSmoke(ctx, { smokeName = "finale-autopilot", op
       );
       continue;
     }
+    if (observeRebuild) {
+      const rivalEvents = ctx.state.gameEvents.filter((event) => event.playerId === "ai");
+      const rivalTurns = rivalEvents.filter((event) => event.type === "TURN_STARTED").length;
+      if (!rebuildCheckpoint && rivalEvents.some((event) => event.type === "MONSTER_SUMMONED" &&
+        event.summonType === "tribute" && eventReferencesTemplate(event, "trio-moon-warden"))) {
+        rebuildCheckpoint = ascensionRebuildCheckpoint(ctx.state, rivalTurns);
+      }
+      const tailDrawn = rivalEvents.some((event) => event.type === "CARDS_DRAWN" && event.cardIds.some((id) => tailCardIds.has(id)));
+      const starDeployed = rivalEvents.some((event) => event.type === "MONSTER_SUMMONED" &&
+        event.summonType === "tribute" && eventReferencesTemplate(event, "trio-star-herald"));
+      if (starDeployed && tailDrawn) rebuildStop = "star-and-tail-observed";
+      else if (rivalTurns >= 12) rebuildStop = "observation-limit";
+      if (rebuildStop) break;
+    }
     if (await resolveAutopilotTribute(ctx, smokeName)) continue;
     if (await resolveAutopilotTarget(ctx, smokeName)) continue;
     if (await autopilotPlayHandCard(ctx, smokeName)) continue;
     const opening = ascension && !ctx.state.gameEvents.some((event) => event.type === "TURN_STARTED" && event.playerId === "ai");
-    if ((!opening || openingAttack) && await autopilotAttack(ctx, smokeName, { avoidLosingAttacks: ascension })) continue;
+    const moonDeployed = observeRebuild && ctx.state.gameEvents.some((event) =>
+      event.type === "MONSTER_SUMMONED" && event.playerId === "ai" && event.summonType === "tribute" &&
+      eventReferencesTemplate(event, "trio-moon-warden"));
+    if ((!opening || openingAttack) && await autopilotAttack(ctx, smokeName, {
+      avoidLosingAttacks: ascension,
+      allowDirect: !moonDeployed,
+      allowTarget: (card) => !moonDeployed || rebuildAttack || card.archetype === "三曜神格"
+    })) continue;
     const signature = finaleAutopilotSignature(ctx.state);
     if (signature === lastSignature) {
       idle += 1;
@@ -6910,15 +7006,16 @@ async function runFinaleAutopilotSmoke(ctx, { smokeName = "finale-autopilot", op
 
   if (ascension) {
     const { summarizeAscensionDuel } = await import('./finale-balance-audit.js');
-    const report = summarizeAscensionDuel(ctx.state.gameEvents, initialCards);
-    if (!report.winner) throw new Error(`${smokeName}: duel ended without GAME_OVER_DECLARED`);
+    const report = summarizeAscensionDuel(ctx.state.gameEvents, initialCards, { tailCardIds });
+    if (!report.winner && !rebuildStop) throw new Error(`${smokeName}: duel ended without GAME_OVER_DECLARED`);
     if (report.openingTributeBodiesDestroyed !== Number(openingAttack)) {
       throw new Error(`${smokeName}: first-turn tribute disruption did not match the chosen line`);
     }
     if (report.convergences || report.deployments.some(({ tributes }) =>
       tributes.length !== 3 || tributes.some(({ cardId }) => cloneCardById(cardId)?.archetype === "三曜神格")
     )) throw new Error(`${smokeName}: unexpected trio deployment ${JSON.stringify(report)}`);
-    setSmokeStatus("passed", encodeURIComponent(JSON.stringify({ initialLp, ...report })));
+    const rebuild = observeRebuild ? { rebuildStop: rebuildStop || "game-over", rebuildCheckpoint } : {};
+    setSmokeStatus("passed", encodeURIComponent(JSON.stringify({ initialLp, ...report, ...rebuild })));
     return;
   }
   const winner = ctx.state.gameOverWinner || "none";
@@ -11086,6 +11183,8 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     "trio-staged-tribute-planning-basic": runTrioStagedTributePlanningBasicSmoke,
     "trio-live-turn-replanning-basic": runTrioLiveTurnReplanningBasicSmoke,
     "trio-omega-ascension-opening-basic": runTrioOmegaAscensionOpeningBasicSmoke,
+    "trio-star-rebuild-cut": (ctx) => runTrioStarRebuildSmoke(ctx, true),
+    "trio-star-rebuild-hold": (ctx) => runTrioStarRebuildSmoke(ctx, false),
     "trio-phase-transition-basic": runTrioPhaseTransitionBasicSmoke,
     "trio-adaptive-counter-basic": runTrioAdaptiveCounterBasicSmoke,
     "trio-backrow-counter-basic": runTrioBackrowCounterBasicSmoke,
@@ -11162,6 +11261,8 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     "finale-autopilot": runFinaleAutopilotSmoke,
     "trio-ascension-attack-opening": (ctx) => runFinaleAutopilotSmoke(ctx, { smokeName: smoke, openingAttack: true }),
     "trio-ascension-hold-opening": (ctx) => runFinaleAutopilotSmoke(ctx, { smokeName: smoke, openingAttack: false }),
+    "trio-ascension-attack-rebuild": (ctx) => runFinaleAutopilotSmoke(ctx, { smokeName: smoke, openingAttack: true, rebuildAttack: true }),
+    "trio-ascension-hold-rebuild": (ctx) => runFinaleAutopilotSmoke(ctx, { smokeName: smoke, openingAttack: true, rebuildAttack: false }),
     "hand-summon-block-probe": runHandSummonBlockProbeSmoke,
     "summon-click-race-probe": runSummonClickRaceProbeSmoke,
     "redirect-prompt": runRedirectPromptSmoke,

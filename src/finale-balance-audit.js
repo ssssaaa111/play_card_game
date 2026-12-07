@@ -25,13 +25,15 @@ const PRESSURE_SUPPORT_IDS = new Set([
 ]);
 const DEFAULT_DRAW_CHECKPOINTS = Object.freeze([5, 6, 8, 10, 12]);
 
-export function summarizeAscensionDuel(events, initialCards) {
+export function summarizeAscensionDuel(events, initialCards, { tailCardIds = new Set() } = {}) {
   const cards = { ...initialCards };
   const pendingTributes = new Map();
   const deployed = new Set();
   const deployments = [];
+  const rebuildBodiesDestroyed = [];
   let aiTurns = 0;
   let aiCardsDrawn = 0;
+  let firstTailDrawAiTurn = null;
   let turns = 1;
   let openingTributeBodiesDestroyed = 0;
   let tributeBodiesDestroyed = 0;
@@ -43,7 +45,12 @@ export function summarizeAscensionDuel(events, initialCards) {
       turns += 1;
       if (event.playerId === AI) aiTurns += 1;
     }
-    if (event.type === "CARDS_DRAWN" && event.playerId === AI) aiCardsDrawn += event.count;
+    if (event.type === "CARDS_DRAWN" && event.playerId === AI) {
+      aiCardsDrawn += event.count;
+      if (firstTailDrawAiTurn === null && event.cardIds?.some((id) => tailCardIds.has(id))) {
+        firstTailDrawAiTurn = aiTurns;
+      }
+    }
     if (event.type === "CARD_CREATED") cards[event.cardId] = event.card;
     if (event.type === "CARD_TRIBUTED" && event.playerId === AI) {
       if (!pendingTributes.has(event.summonCardId)) pendingTributes.set(event.summonCardId, []);
@@ -64,6 +71,9 @@ export function summarizeAscensionDuel(events, initialCards) {
       else if (target?.type === "monster" && deployed.size < TRIO_GOD_IDS.length) {
         tributeBodiesDestroyed += 1;
         if (aiTurns === 0) openingTributeBodiesDestroyed += 1;
+        if (deployed.has("trio-moon-warden") && !deployed.has("trio-star-herald")) {
+          rebuildBodiesDestroyed.push({ cardId: target.templateId, aiTurnsElapsed: aiTurns });
+        }
       }
     }
     if (event.type === "CARD_ACTIVATED" && event.playerId === AI && event.cardType === "trap") aiTrapActivations += 1;
@@ -74,11 +84,13 @@ export function summarizeAscensionDuel(events, initialCards) {
     turns,
     aiTurns,
     aiCardsDrawn,
+    firstTailDrawAiTurn,
     winner: result ? result.winnerId || "draw" : null,
     endReason: result?.reason ?? null,
     deployments,
     openingTributeBodiesDestroyed,
     tributeBodiesDestroyed,
+    rebuildBodiesDestroyed,
     godsDestroyed,
     aiTrapActivations,
     convergences
@@ -112,6 +124,29 @@ export function summarizeAscensionRuns(runs) {
     tributeBodiesDestroyed: runs.reduce((sum, run) => sum + run.tributeBodiesDestroyed, 0),
     godsDestroyed: runs.reduce((sum, run) => sum + run.godsDestroyed, 0),
     aiTrapActivations: runs.reduce((sum, run) => sum + run.aiTrapActivations, 0)
+  };
+}
+
+export function compareAscensionRebuildRuns(attack, hold) {
+  const firstStarTurn = (run) => run.deployments.find(({ god }) => god === "trio-star-herald")?.aiTurn ?? null;
+  const attackStarTurn = firstStarTurn(attack);
+  const holdStarTurn = firstStarTurn(hold);
+  const sameCheckpoint = Boolean(attack.rebuildCheckpoint && hold.rebuildCheckpoint &&
+    JSON.stringify(attack.rebuildCheckpoint) === JSON.stringify(hold.rebuildCheckpoint));
+  const compared = sameCheckpoint && attack.rebuildBodiesDestroyed.length > hold.rebuildBodiesDestroyed.length;
+  const exactDelay = compared && attackStarTurn !== null && holdStarTurn !== null
+    ? attackStarTurn - holdStarTurn : null;
+  const minimumDelay = compared && attack.rebuildStop === "observation-limit" &&
+    attackStarTurn === null && holdStarTurn !== null && attack.aiTurns >= holdStarTurn
+    ? attack.aiTurns + 1 - holdStarTurn : null;
+  return {
+    seed: attack.seed,
+    sameCheckpoint,
+    attackStarTurn,
+    holdStarTurn,
+    attackObservedThroughAiTurn: attack.aiTurns,
+    exactDelay,
+    minimumDelay
   };
 }
 

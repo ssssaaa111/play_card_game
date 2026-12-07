@@ -788,6 +788,26 @@ export const scenarioSetups = {
     aiDeck: ["guard-sigil"],
     aiStyle: "scriptedPressure"
   },
+  trioStarRebuildPlanning: {
+    label: "星曜祭品重建对照",
+    setupVisibility: "internal",
+    text: "月曜已经登场。对手场上另有三只祭品候选，需要再过一回合才能抽到星火分裂。",
+    goal: "对照首回合保留三个祭品，或击破新星侍从后交回合，观察星曜独立登场的时间。",
+    playerLp: 6000,
+    aiLp: 6000,
+    playerField: ["solar-vanguard"],
+    playerDeck: ["guard-sigil", "guard-sigil", "guard-sigil"],
+    aiField: [
+      { id: "trio-moon-warden", mode: "defense" },
+      { id: "nova-squire", mode: "defense" },
+      { id: "iron-guardian", mode: "defense" },
+      { id: "void-hound", mode: "defense" }
+    ],
+    aiHand: ["trio-star-herald"],
+    aiDeck: ["guard-sigil", "spark-split", "war-chant"],
+    deckShuffleOwners: [],
+    aiStyle: "scriptedPressure"
+  },
   trioAdaptiveCounterPlanning: {
     label: "三曜战中变招",
     setupVisibility: "internal",
