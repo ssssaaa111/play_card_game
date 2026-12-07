@@ -1285,7 +1285,7 @@ async function runTrioStarRebuildSmoke(ctx, cutTribute) {
   const smokeName = cutTribute ? "trio-star-rebuild-cut" : "trio-star-rebuild-hold";
   setSmokeStatus("running", smokeName);
   await startSmokeDuel(ctx, "trioStarRebuildPlanning");
-  const initialCards = buildEngineStateFromUiState(ctx.state).cards;
+  const initialState = buildEngineStateFromUiState(ctx.state);
   const moon = ctx.state.ai.field.find((card) => card?.id === "trio-moon-warden");
   const target = ctx.state.ai.field.find((card) => card?.id === "nova-squire");
   if (!moon || !target || ctx.state.ai.field.filter(Boolean).length !== 4) {
@@ -1311,14 +1311,24 @@ async function runTrioStarRebuildSmoke(ctx, cutTribute) {
     `${smokeName}: Star is summoned`,
     32000
   );
-  const { summarizeAscensionDuel } = await import('./finale-balance-audit.js');
-  const report = summarizeAscensionDuel(ctx.state.gameEvents, initialCards);
+  const { auditAscensionStarProgress, summarizeAscensionDuel } = await import('./finale-balance-audit.js');
+  const report = summarizeAscensionDuel(ctx.state.gameEvents, initialState.cards);
   const star = report.deployments.find(({ god }) => god === "trio-star-herald");
   const expectedTurn = cutTribute ? 2 : 1;
   const tokens = star?.tributes.filter(({ kind }) => kind === "token").length;
   if (star?.aiTurn !== expectedTurn || star.tributes.length !== 3 || tokens !== (cutTribute ? 2 : 0) ||
     report.convergences || !ctx.state.ai.field.some((card) => card?.uid === moon.uid)) {
     throw new Error(`${smokeName}: incorrect Star timing or tribute sources ${JSON.stringify(report)}`);
+  }
+  const progress = auditAscensionStarProgress(initialState, ctx.state.gameEvents);
+  const firstLegalTurn = progress.turns.find(({ samples }) => samples.some(({ status }) => status === "legal"))?.aiTurn;
+  const summonTurn = progress.turns.find(({ aiTurn }) => aiTurn === expectedTurn);
+  if (firstLegalTurn !== expectedTurn || progress.starSummonedAiTurn !== expectedTurn ||
+    summonTurn?.sparkSplitActivations !== Number(cutTribute) ||
+    (cutTribute && !summonTurn.samples.some(({ sparkSplit }) => sparkSplit === "legal")) ||
+    (cutTribute && !progress.turns[0]?.samples.some(({ starInHand, tributeCandidates, normalSummonAvailable }) =>
+      starInHand && tributeCandidates.length === 2 && normalSummonAvailable))) {
+    throw new Error(`${smokeName}: audit did not explain the delayed Star window ${JSON.stringify(progress)}`);
   }
   setSmokeStatus("passed", `Star AI turn ${star.aiTurn}, ${tokens} token tributes`);
 }
@@ -6902,7 +6912,7 @@ async function runFinaleAutopilotSmoke(ctx, { smokeName = "finale-autopilot", op
   const observeRebuild = rebuildAttack !== undefined;
   setSmokeStatus("running", smokeName);
   await startSmokeDuel(ctx, ascension ? "protagonistTrioOmegaAscension" : "protagonistTrioOmegaFull");
-  const initialCards = ascension ? buildEngineStateFromUiState(ctx.state).cards : null;
+  const initialState = ascension ? buildEngineStateFromUiState(ctx.state) : null;
   const initialLp = ascension ? { player: ctx.state.player.lp, ai: ctx.state.ai.lp } : null;
   const initialOpponentDraws = ctx.state.gameEvents.filter((event) => event.type === "CARDS_DRAWN" && event.playerId === "ai")
     .reduce((total, event) => total + event.count, 0);
@@ -7005,8 +7015,8 @@ async function runFinaleAutopilotSmoke(ctx, { smokeName = "finale-autopilot", op
   }
 
   if (ascension) {
-    const { summarizeAscensionDuel } = await import('./finale-balance-audit.js');
-    const report = summarizeAscensionDuel(ctx.state.gameEvents, initialCards, { tailCardIds });
+    const { auditAscensionStarProgress, summarizeAscensionDuel } = await import('./finale-balance-audit.js');
+    const report = summarizeAscensionDuel(ctx.state.gameEvents, initialState.cards, { tailCardIds });
     if (!report.winner && !rebuildStop) throw new Error(`${smokeName}: duel ended without GAME_OVER_DECLARED`);
     if (report.openingTributeBodiesDestroyed !== Number(openingAttack)) {
       throw new Error(`${smokeName}: first-turn tribute disruption did not match the chosen line`);
@@ -7014,7 +7024,11 @@ async function runFinaleAutopilotSmoke(ctx, { smokeName = "finale-autopilot", op
     if (report.convergences || report.deployments.some(({ tributes }) =>
       tributes.length !== 3 || tributes.some(({ cardId }) => cloneCardById(cardId)?.archetype === "三曜神格")
     )) throw new Error(`${smokeName}: unexpected trio deployment ${JSON.stringify(report)}`);
-    const rebuild = observeRebuild ? { rebuildStop: rebuildStop || "game-over", rebuildCheckpoint } : {};
+    const rebuild = observeRebuild ? {
+      rebuildStop: rebuildStop || "game-over",
+      rebuildCheckpoint,
+      starProgress: auditAscensionStarProgress(initialState, ctx.state.gameEvents)
+    } : {};
     setSmokeStatus("passed", encodeURIComponent(JSON.stringify({ initialLp, ...report, ...rebuild })));
     return;
   }

@@ -1,14 +1,49 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { createDuelist } from "../src/deck.js";
+import { buildEngineStateFromUiState } from "../src/engine-adapter.js";
+import { GameEngine, Phase } from "../src/game-engine.js";
+import { buildScenarioState } from "../src/scenario-state.js";
 import {
   analyzeFinaleBalance,
+  auditAscensionStarProgress,
   compareAscensionRebuildRuns,
   summarizeAscensionDuel,
   summarizeAscensionRuns,
   summarizeFinalePressureSamples,
   simulateFinaleDeployment
 } from "../src/finale-balance-audit.js";
+
+test("Star audit separates too few tributes, a spent normal summon and an extra summon window", () => {
+  const setup = buildScenarioState({
+    playerDeck: [],
+    aiDeck: [],
+    aiField: ["trio-moon-warden", "iron-guardian", "nova-squire"],
+    aiHand: ["trio-star-herald", "ember-drake", "twin-summon"]
+  });
+  const initial = buildEngineStateFromUiState({
+    player: { ...createDuelist("player"), ...setup.player },
+    ai: { ...createDuelist("ai"), ...setup.ai },
+    turn: "ai",
+    phase: Phase.main
+  });
+  const [star, drake, doubleSummon] = initial.players.ai.hand;
+  const [, guardian, squire] = initial.players.ai.monsterZone;
+  const engine = new GameEngine(initial);
+  engine.dispatch({ type: "SUMMON_MONSTER", playerId: "ai", cardId: drake, index: 3 });
+  engine.dispatch({ type: "ACTIVATE_CARD", playerId: "ai", cardId: doubleSummon });
+  engine.dispatch({ type: "SUMMON_MONSTER", playerId: "ai", cardId: star, index: 1, tributeCardIds: [guardian, squire, drake] });
+
+  const report = auditAscensionStarProgress(initial, engine.getState().events);
+  const samples = report.turns[0].samples;
+  assert.deepEqual(samples.map(({ status }) => status), ["insufficient-tributes", "no-summon-left", "legal"]);
+  assert.deepEqual(samples.map(({ tributeCandidates }) => tributeCandidates.length), [2, 3, 3]);
+  assert.deepEqual(samples.map(({ normalSummonAvailable }) => normalSummonAvailable), [true, false, false]);
+  assert.deepEqual(samples.map(({ extraSummons }) => extraSummons), [0, 0, 1]);
+  assert.equal(report.firstStarInHand.eventId, null);
+  assert.equal(report.starSummonedAiTurn, report.moonAiTurn);
+});
 
 test("ascension audit separates actual tributes, opening disruption and gods absent at game end", () => {
   const sun = "trio-sun-judicator";
