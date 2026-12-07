@@ -1,0 +1,39 @@
+import { runBrowserSmokes } from "./browser-smoke.mjs";
+import { summarizeAscensionRuns } from "../src/finale-balance-audit.js";
+import { scenarioSetups } from "../src/data.js";
+
+const args = Object.fromEntries(process.argv.slice(2).map((arg) => arg.replace(/^--/, "").split("=", 2)));
+const baseUrl = args["base-url"] || process.env.SMOKE_BASE_URL || "http://127.0.0.1:5177";
+const seeds = (args.seeds || "1,2,3,4,5,6").split(",").map(Number);
+if (seeds.some((seed) => !Number.isSafeInteger(seed) || seed <= 0) || new Set(seeds).size !== seeds.length) {
+  throw new Error("--seeds must contain distinct positive integers separated by commas");
+}
+
+const policies = {
+  attack: "trio-ascension-attack-opening",
+  hold: "trio-ascension-hold-opening"
+};
+const runs = { attack: [], hold: [] };
+for (const seed of seeds) {
+  const results = await runBrowserSmokes({
+    baseUrl,
+    smokes: Object.values(policies),
+    seed: String(seed),
+    timeoutMs: 60000
+  });
+  for (const [policy, smoke] of Object.entries(policies)) {
+    const { detail } = results.find((item) => item.smoke === smoke);
+    runs[policy].push({ seed, ...JSON.parse(decodeURIComponent(detail)) });
+  }
+}
+
+const scenarioId = "protagonistTrioOmegaAscension";
+const scenario = scenarioSetups[scenarioId];
+console.log(JSON.stringify({
+  scenarioId,
+  seeds,
+  aiDeckShuffleRange: scenario.aiDeckShuffleRange,
+  results: Object.fromEntries(Object.entries(runs).map(([policy, samples]) => [
+    policy, { summary: summarizeAscensionRuns(samples), samples }
+  ]))
+}, null, 2));

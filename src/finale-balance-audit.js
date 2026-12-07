@@ -25,6 +25,96 @@ const PRESSURE_SUPPORT_IDS = new Set([
 ]);
 const DEFAULT_DRAW_CHECKPOINTS = Object.freeze([5, 6, 8, 10, 12]);
 
+export function summarizeAscensionDuel(events, initialCards) {
+  const cards = { ...initialCards };
+  const pendingTributes = new Map();
+  const deployed = new Set();
+  const deployments = [];
+  let aiTurns = 0;
+  let aiCardsDrawn = 0;
+  let turns = 1;
+  let openingTributeBodiesDestroyed = 0;
+  let tributeBodiesDestroyed = 0;
+  let godsDestroyed = 0;
+  let aiTrapActivations = 0;
+  let convergences = 0;
+  for (const event of events) {
+    if (event.type === "TURN_STARTED") {
+      turns += 1;
+      if (event.playerId === AI) aiTurns += 1;
+    }
+    if (event.type === "CARDS_DRAWN" && event.playerId === AI) aiCardsDrawn += event.count;
+    if (event.type === "CARD_CREATED") cards[event.cardId] = event.card;
+    if (event.type === "CARD_TRIBUTED" && event.playerId === AI) {
+      if (!pendingTributes.has(event.summonCardId)) pendingTributes.set(event.summonCardId, []);
+      pendingTributes.get(event.summonCardId).push({ kind: event.tributeKind, cardId: event.cardTemplateId });
+    }
+    if (event.type === "MONSTER_SUMMONED" && event.playerId === AI && event.summonType === "tribute") {
+      const tributes = pendingTributes.get(event.cardId) || [];
+      pendingTributes.delete(event.cardId);
+      const god = cards[event.cardId]?.templateId;
+      if (TRIO_GOD_ID_SET.has(god)) {
+        deployments.push({ god, aiTurn: aiTurns, tributes });
+        deployed.add(god);
+      }
+    }
+    if (event.type === "CARD_DESTROYED" && event.playerId === AI && cards[event.sourceCardId]?.ownerId === PLAYER) {
+      const target = cards[event.cardId];
+      if (TRIO_GOD_ID_SET.has(target?.templateId)) godsDestroyed += 1;
+      else if (target?.type === "monster" && deployed.size < TRIO_GOD_IDS.length) {
+        tributeBodiesDestroyed += 1;
+        if (aiTurns === 0) openingTributeBodiesDestroyed += 1;
+      }
+    }
+    if (event.type === "CARD_ACTIVATED" && event.playerId === AI && event.cardType === "trap") aiTrapActivations += 1;
+    if (event.type === "TRIO_CONVERGENCE_RESOLVED" && event.playerId === AI) convergences += 1;
+  }
+  const result = events.findLast((event) => event.type === "GAME_OVER_DECLARED");
+  return {
+    turns,
+    aiTurns,
+    aiCardsDrawn,
+    winner: result ? result.winnerId || "draw" : null,
+    endReason: result?.reason ?? null,
+    deployments,
+    openingTributeBodiesDestroyed,
+    tributeBodiesDestroyed,
+    godsDestroyed,
+    aiTrapActivations,
+    convergences
+  };
+}
+
+export function summarizeAscensionRuns(runs) {
+  const games = runs.length;
+  const wins = runs.filter(({ winner }) => winner === PLAYER).length;
+  const tributeKinds = { normal: 0, token: 0, fusion: 0 };
+  for (const run of runs) {
+    for (const { tributes } of run.deployments) {
+      for (const { kind } of tributes) tributeKinds[kind] += 1;
+    }
+  }
+  return {
+    games,
+    playerWins: wins,
+    playerWinRate: ratio(wins, games),
+    averageTurns: ratio(runs.reduce((sum, run) => sum + run.turns, 0), games),
+    gods: Object.fromEntries(TRIO_GOD_IDS.map((god) => {
+      const firstTurns = runs.map(({ deployments }) => deployments.find((entry) => entry.god === god)?.aiTurn)
+        .filter((turn) => turn !== undefined);
+      return [god, {
+        games: firstTurns.length,
+        rate: ratio(firstTurns.length, games),
+        averageFirstAiTurn: firstTurns.length ? ratio(firstTurns.reduce((sum, turn) => sum + turn, 0), firstTurns.length) : null
+      }];
+    })),
+    tributeKinds,
+    tributeBodiesDestroyed: runs.reduce((sum, run) => sum + run.tributeBodiesDestroyed, 0),
+    godsDestroyed: runs.reduce((sum, run) => sum + run.godsDestroyed, 0),
+    aiTrapActivations: runs.reduce((sum, run) => sum + run.aiTrapActivations, 0)
+  };
+}
+
 export function summarizeFinalePressureSamples(samples = []) {
   const normalizedSamples = Array.isArray(samples) ? samples.filter(Boolean) : [];
   const totals = {

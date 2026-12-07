@@ -3,9 +3,52 @@ import assert from "node:assert/strict";
 
 import {
   analyzeFinaleBalance,
+  summarizeAscensionDuel,
+  summarizeAscensionRuns,
   summarizeFinalePressureSamples,
   simulateFinaleDeployment
 } from "../src/finale-balance-audit.js";
+
+test("ascension audit separates actual tributes, opening disruption and gods absent at game end", () => {
+  const sun = "trio-sun-judicator";
+  const moon = "trio-moon-warden";
+  const cards = {
+    sun: { templateId: sun, type: "monster", ownerId: "ai" },
+    moon: { templateId: moon, type: "monster", ownerId: "ai" },
+    pawn: { templateId: "nova-squire", type: "monster", ownerId: "ai" },
+    runner: { templateId: "spark-runner", type: "monster", ownerId: "player" }
+  };
+  const events = [
+    { type: "CARD_DESTROYED", playerId: "ai", cardId: "pawn", sourceCardId: "runner" },
+    { type: "CARDS_DRAWN", playerId: "ai", count: 5 },
+    { type: "TURN_STARTED", playerId: "ai" },
+    { type: "CARD_TRIBUTED", playerId: "ai", cardTemplateId: "iron-guardian", tributeKind: "normal", summonCardId: "sun" },
+    { type: "CARD_TRIBUTED", playerId: "ai", cardTemplateId: "spark-split-token", tributeKind: "token", summonCardId: "sun" },
+    { type: "CARD_TRIBUTED", playerId: "ai", cardTemplateId: "flare-gale-archon", tributeKind: "fusion", summonCardId: "sun" },
+    { type: "MONSTER_SUMMONED", playerId: "ai", cardId: "sun", summonType: "tribute" },
+    { type: "MONSTER_SUMMONED", playerId: "ai", cardId: "moon", summonType: "special" },
+    { type: "CARD_ACTIVATED", playerId: "ai", cardType: "trap" },
+    { type: "TURN_STARTED", playerId: "player" },
+    { type: "CARD_DESTROYED", playerId: "ai", cardId: "sun", sourceCardId: "runner" },
+    { type: "GAME_OVER_DECLARED", winnerId: "player", reason: "lp-zero" }
+  ];
+  const duel = summarizeAscensionDuel(events, cards);
+  assert.equal(duel.turns, 3);
+  assert.equal(duel.aiTurns, 1);
+  assert.equal(duel.aiCardsDrawn, 5);
+  assert.equal(duel.openingTributeBodiesDestroyed, 1);
+  assert.equal(duel.godsDestroyed, 1);
+  assert.equal(duel.aiTrapActivations, 1);
+  assert.equal(duel.deployments.length, 1);
+  assert.equal(duel.deployments[0].aiTurn, 1);
+
+  const summary = summarizeAscensionRuns([duel, { ...duel, winner: "ai", deployments: [] }]);
+  assert.equal(summary.playerWinRate, 0.5);
+  assert.equal(summary.averageTurns, 3);
+  assert.deepEqual(summary.tributeKinds, { normal: 1, token: 1, fusion: 1 });
+  assert.deepEqual(summary.gods[sun], { games: 1, rate: 0.5, averageFirstAiTurn: 1 });
+  assert.deepEqual(summary.gods[moon], { games: 0, rate: 0, averageFirstAiTurn: null });
+});
 
 test("finale pressure metrics distinguish effective attacks, trap exchanges, and censored survival", () => {
   const cards = {

@@ -7,6 +7,8 @@ import { campaignDefinitions } from './campaign.js';
 import { readCustomDecks, serializeCustomDeckBackup } from './custom-decks.js';
 import { deckPresets, library } from './data.js';
 import { evaluateScenarioObjectives } from './scenario-triggers.js';
+import { describeBattleOutcome } from './battle.js';
+import { buildEngineStateFromUiState } from './engine-adapter.js';
 
 function cardIds(list = []) {
   return list.map((card) => card?.id || null);
@@ -6782,13 +6784,19 @@ async function autopilotPlayHandCard(ctx, smokeName) {
   return false;
 }
 
-async function autopilotAttack(ctx, smokeName) {
+async function autopilotAttack(ctx, smokeName, { avoidLosingAttacks = false } = {}) {
   if (!ctx.currentPlayerActions().attack) return false;
-  const attacker = (ctx.state.player.field || []).find((card) =>
-    card && !card.used && (card.mode || "attack") !== "defense"
-  );
+  const ready = ctx.state.player.field.filter((card) => card && !card.used && card.mode !== "defense");
+  const opponent = ctx.state.ai.field.filter(Boolean);
+  const canRemove = (attacker, target) => {
+    const outcome = describeBattleOutcome(attacker, target);
+    return outcome.destroysTarget && !outcome.destroysAttacker;
+  };
+  const attacker = avoidLosingAttacks && opponent.length
+    ? ready.find((card) => opponent.some((target) => canRemove(card, target)))
+    : ready[0];
   if (!attacker) return false;
-  const attackerEl = fieldCard(ctx.els, "player", attacker.id);
+  const attackerEl = fieldSlot(ctx.els, "player", ctx.state.player.field.indexOf(attacker))?.querySelector(".card");
   if (!attackerEl) return false;
   const battlesBefore = countGameEvents(ctx.state, "BATTLE_RESOLVED");
   const cancelsBefore = countGameEvents(ctx.state, "ATTACK_CANCELED");
@@ -6800,9 +6808,10 @@ async function autopilotAttack(ctx, smokeName) {
     `${smokeName}: attack targets for ${attacker.id}`,
     8000
   );
-  const target = ctx.els.aiField?.querySelector(".attack-target");
+  const target = [...ctx.els.aiField.querySelectorAll(".slot.attack-target")].find((element) =>
+    !avoidLosingAttacks || opponent.some((card) => card.uid === element.dataset.cardUid && canRemove(attacker, card)));
   if (target) {
-    clickSmokeElement(target, `${smokeName}: attack ${target.dataset.cardId || "target"}`);
+    clickSmokeElement(target.querySelector(".card"), `${smokeName}: attack target`);
   } else if (ctx.els.aiPanel?.classList.contains("direct-target")) {
     clickSmokeElement(ctx.els.aiPanel, `${smokeName}: direct attack`);
   } else {
@@ -6820,10 +6829,12 @@ async function autopilotAttack(ctx, smokeName) {
   return true;
 }
 
-async function runFinaleAutopilotSmoke(ctx) {
-  const smokeName = "finale-autopilot";
+async function runFinaleAutopilotSmoke(ctx, { smokeName = "finale-autopilot", openingAttack } = {}) {
+  const ascension = openingAttack !== undefined;
   setSmokeStatus("running", smokeName);
-  await startSmokeDuel(ctx, "protagonistTrioOmegaFull");
+  await startSmokeDuel(ctx, ascension ? "protagonistTrioOmegaAscension" : "protagonistTrioOmegaFull");
+  const initialCards = ascension ? buildEngineStateFromUiState(ctx.state).cards : null;
+  const initialLp = ascension ? { player: ctx.state.player.lp, ai: ctx.state.ai.lp } : null;
   const startedAt = Date.now();
   let idle = 0;
   let lastSignature = finaleAutopilotSignature(ctx.state);
@@ -6833,11 +6844,16 @@ async function runFinaleAutopilotSmoke(ctx) {
   while (!ctx.state.gameOver) {
     steps += 1;
     if (steps > 500) throw new Error(`${smokeName}: step limit. ${smokeDebug(ctx)}`);
-    if (Date.now() - startedAt > 50000) throw new Error(`${smokeName}: time limit. ${smokeDebug(ctx)}`);
+    if (Date.now() - startedAt > (ascension ? 220000 : 50000)) throw new Error(`${smokeName}: time limit. ${smokeDebug(ctx)}`);
     if (await respondToOpenChain(ctx, smokeName)) continue;
+    if (ascension && ctx.els.aiRevealModal?.classList.contains("show") && !ctx.els.aiRevealContinue.disabled) {
+      clickSmokeElement(ctx.els.aiRevealContinue, `${smokeName}: continue opponent reveal`);
+      continue;
+    }
     if (ctx.state.turn !== "player") {
       await waitForSmoke(
-        () => ctx.state.turn === "player" || ctx.state.gameOver || ctx.els.chainModal?.classList.contains("show"),
+        () => ctx.state.turn === "player" || ctx.state.gameOver || ctx.els.chainModal?.classList.contains("show") ||
+          (ascension && ctx.els.aiRevealModal?.classList.contains("show") && !ctx.els.aiRevealContinue.disabled),
         `${smokeName}: rival turn resolves :: ${smokeDebug(ctx)}`,
         25000
       );
@@ -6851,10 +6867,19 @@ async function runFinaleAutopilotSmoke(ctx) {
       );
       continue;
     }
+    if (ascension && ctx.state.presentationBusy) {
+      await waitForSmoke(
+        () => !ctx.state.presentationBusy || ctx.els.chainModal?.classList.contains("show") || ctx.state.gameOver,
+        `${smokeName}: wait for the battlefield to unlock`,
+        12000
+      );
+      continue;
+    }
     if (await resolveAutopilotTribute(ctx, smokeName)) continue;
     if (await resolveAutopilotTarget(ctx, smokeName)) continue;
     if (await autopilotPlayHandCard(ctx, smokeName)) continue;
-    if (await autopilotAttack(ctx, smokeName)) continue;
+    const opening = ascension && !ctx.state.gameEvents.some((event) => event.type === "TURN_STARTED" && event.playerId === "ai");
+    if ((!opening || openingAttack) && await autopilotAttack(ctx, smokeName, { avoidLosingAttacks: ascension })) continue;
     const signature = finaleAutopilotSignature(ctx.state);
     if (signature === lastSignature) {
       idle += 1;
@@ -6869,10 +6894,12 @@ async function runFinaleAutopilotSmoke(ctx) {
       if (ctx.els.endTurnBtn?.disabled) {
         throw new Error(`${smokeName}: cannot end turn. ${smokeDebug(ctx)}`);
       }
+      const eventStart = ctx.state.gameEvents.length;
       clickSmokeElement(ctx.els.endTurnBtn, `${smokeName}: end turn`);
       await waitForSmoke(
-        () => ctx.state.turn === "ai" || ctx.state.gameOver,
-        `${smokeName}: turn passes`,
+        () => ctx.state.gameOver || ctx.state.turn === "ai" || ctx.state.gameEvents.slice(eventStart)
+          .some((event) => event.type === "TURN_STARTED" && event.playerId === "ai"),
+        () => `${smokeName}: turn passes. ${smokeDebug(ctx)}`,
         10000
       );
       playerTurns += 1;
@@ -6881,6 +6908,19 @@ async function runFinaleAutopilotSmoke(ctx) {
     throw new Error(`${smokeName}: unhandled player state. ${smokeDebug(ctx)}`);
   }
 
+  if (ascension) {
+    const { summarizeAscensionDuel } = await import('./finale-balance-audit.js');
+    const report = summarizeAscensionDuel(ctx.state.gameEvents, initialCards);
+    if (!report.winner) throw new Error(`${smokeName}: duel ended without GAME_OVER_DECLARED`);
+    if (report.openingTributeBodiesDestroyed !== Number(openingAttack)) {
+      throw new Error(`${smokeName}: first-turn tribute disruption did not match the chosen line`);
+    }
+    if (report.convergences || report.deployments.some(({ tributes }) =>
+      tributes.length !== 3 || tributes.some(({ cardId }) => cloneCardById(cardId)?.archetype === "三曜神格")
+    )) throw new Error(`${smokeName}: unexpected trio deployment ${JSON.stringify(report)}`);
+    setSmokeStatus("passed", encodeURIComponent(JSON.stringify({ initialLp, ...report })));
+    return;
+  }
   const winner = ctx.state.gameOverWinner || "none";
   const logTail = (ctx.state.log || []).slice(-5).map(logEntryMessage).join(" | ");
   setSmokeStatus(
@@ -11120,6 +11160,8 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     "trio-omega-happy-clicker-fails": runTrioOmegaHappyClickerFailsSmoke,
     "trio-omega-full-duel": runTrioOmegaFullDuelSmoke,
     "finale-autopilot": runFinaleAutopilotSmoke,
+    "trio-ascension-attack-opening": (ctx) => runFinaleAutopilotSmoke(ctx, { smokeName: smoke, openingAttack: true }),
+    "trio-ascension-hold-opening": (ctx) => runFinaleAutopilotSmoke(ctx, { smokeName: smoke, openingAttack: false }),
     "hand-summon-block-probe": runHandSummonBlockProbeSmoke,
     "summon-click-race-probe": runSummonClickRaceProbeSmoke,
     "redirect-prompt": runRedirectPromptSmoke,

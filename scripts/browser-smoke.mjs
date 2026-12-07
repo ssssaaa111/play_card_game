@@ -8,7 +8,9 @@ import { removeBrowserProfileDir } from "./browser-smoke-cleanup.mjs";
 const DEFAULT_BASE_URL = "http://127.0.0.1:5177";
 const DEFAULT_VIRTUAL_TIME_BUDGET_MS = 60000;
 const SMOKE_VIRTUAL_BUDGETS = {
-  "trio-gauntlet-demo": 240000
+  "trio-gauntlet-demo": 240000,
+  "trio-ascension-attack-opening": 240000,
+  "trio-ascension-hold-opening": 240000
 };
 const SMOKE_VIEWPORTS = {
   "spectator-layout-desktop": { width: 1920, height: 1080 },
@@ -234,7 +236,7 @@ async function runSmoke({ smoke, baseUrl, timeoutMs, browserBin, seed = "" }) {
       const diagnostic = result.stderr.trim() || result.stdout.slice(0, 500);
       throw new Error(`${smoke} ${status || "missing-status"} ${detail ? `(${detail})` : ""}\n${diagnostic}`);
     }
-    console.log(`${smoke} passed ${detail ? `(${detail})` : ""}`);
+    return { smoke, detail };
   } catch (error) {
     smokeError = error;
     try {
@@ -259,16 +261,21 @@ async function runSmoke({ smoke, baseUrl, timeoutMs, browserBin, seed = "" }) {
   }
 }
 
-async function main() {
-  const options = parseArgs(process.argv.slice(2));
+export async function runBrowserSmokes(options, onPass = () => {}) {
   const browserBin = resolveBrowserBin();
   await assertServerReachable(options.baseUrl);
+  const results = [];
   for (const smoke of options.smokes) {
-    await runSmoke({ ...options, smoke, browserBin });
+    const result = await runSmoke({ ...options, smoke, browserBin });
+    results.push(result);
+    onPass(result);
   }
+  return results;
 }
 
-main().catch((error) => {
+if (import.meta.main) runBrowserSmokes(parseArgs(process.argv.slice(2)), ({ smoke, detail }) => {
+  console.log(`${smoke} passed ${detail ? `(${detail})` : ""}`);
+}).catch((error) => {
   if (process.env.GITHUB_ACTIONS) {
     const message = String(error.message || error).split("\n")[0].slice(0, 2000).replaceAll("%", "%25").replaceAll("\r", "%0D");
     console.error(`::error title=Browser smoke failure::${message}`);

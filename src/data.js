@@ -400,11 +400,11 @@ export const deckPresets = {
     label: "三曜逐神降临对手",
     setupVisibility: "internal",
     ids: [
-      "trio-moon-dominion", "trio-sun-judicator", "mirror-snare", "chain-nullifier", "spark-split",
+      "trio-moon-dominion", "trio-sun-judicator", "mirror-snare", "starforge-fusion", "spark-split",
       "nova-squire", "war-chant", "void-hound", "trio-moon-warden", "nova-squire",
       "spark-split", "trio-star-herald", "star-lancer", "trio-sun-judicator", "void-lock",
       "trio-star-herald", "battle-trance", "trio-moon-warden", "mirror-snare", "overclock-core",
-      "starforge-fusion", "gale-mage", "ember-drake", "flare-gale-archon", "tempest-aegis-archon",
+      "chain-nullifier", "gale-mage", "ember-drake", "flare-gale-archon", "tempest-aegis-archon",
       "trio-moon-dominion", "trio-sun-judicator", "trio-moon-warden", "trio-star-herald", "mirror-snare",
       "chain-nullifier", "void-siege-breaker", "corebreak-edict", "pierce-line", "summon-flare",
       "nova-squire", "spark-split", "star-lancer", "war-chant", "trio-moon-dominion"
@@ -1968,7 +1968,7 @@ export const scenarioSetups = {
       "第三尊神进入手牌后，根据生命值决定抢终结还是继续切断三祭品。"
     ],
     playerLp: 4000,
-    aiLp: 4000,
+    aiLp: 6000,
     openingDrawCount: 5,
     playerHand: [],
     aiHand: [],
@@ -1979,6 +1979,7 @@ export const scenarioSetups = {
     playerDeck: deckPresets.protagonistTrioOmegaFull.ids,
     aiDeck: deckPresets.trioOmegaRivalAscension.ids,
     aiDeckShuffleRange: [12, 40],
+    deckShuffleOwners: ["ai"],
     storyBeats: [
       {
         id: "ascension-opening-tribute-broken",
