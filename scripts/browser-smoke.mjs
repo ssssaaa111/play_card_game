@@ -70,6 +70,7 @@ const DEFAULT_SMOKES = [
   "trio-omega-ascension-opening-basic",
   "trio-star-rebuild-hold",
   "trio-star-rebuild-cut",
+  "trio-star-pressured-rebuild",
   "trio-phase-transition-basic",
   "trio-adaptive-counter-basic",
   "trio-backrow-counter-basic",

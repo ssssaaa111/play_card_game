@@ -270,6 +270,7 @@ const BROWSER_MANUAL_VALUE = BROWSER_TEST_MODE ? BROWSER_PARAMS.get("manual") ||
 const BROWSER_MANUAL_MODE = BROWSER_TEST_MODE && BROWSER_PARAMS.has("manual");
 const BROWSER_MANUAL_SCENARIO = scenarioIdFromParam(BROWSER_MANUAL_VALUE);
 const BROWSER_SMOKE = BROWSER_TEST_MODE ? BROWSER_PARAMS.get("smoke") || "" : "";
+const aiSpellDecisionsForSmoke = /^trio-(ascension-(attack|hold)-rebuild|star-pressured-rebuild)$/.test(BROWSER_SMOKE) ? [] : null;
 const AUTO_END_DELAY_MS = 2800;
 const ATTACK_TIMING_MS = Object.freeze({
   preview: 360,
@@ -5031,15 +5032,33 @@ async function aiPlaySpells({
 } = {}) {
   const runId = duelRunId;
   const liveTurnGoal = () => typeof getTurnGoal === "function" ? getTurnGoal() : turnGoal;
-  let action = chooseAiSpellAction({
-    hand: state.ai.hand,
-    owner: state.ai,
-    rival: state.player,
-    aiStyle: state.aiStyle,
-    turnGoal: liveTurnGoal(),
-    timing,
-    canActivateSpell: (card, handIndex) => validateSpell(state.ai, state.player, card, handIndex).ok
-  });
+  const chooseSpell = () => {
+    const goal = liveTurnGoal();
+    return chooseAiSpellAction({
+      hand: state.ai.hand,
+      owner: state.ai,
+      rival: state.player,
+      aiStyle: state.aiStyle,
+      turnGoal: goal,
+      timing,
+      canActivateSpell: (card, handIndex) => validateSpell(state.ai, state.player, card, handIndex).ok,
+      onDecision: aiSpellDecisionsForSmoke && (({ candidates, selected, minScore }) => {
+        const split = candidates.find(({ card }) => card.effect === "splitToken");
+        if (!split) return;
+        aiSpellDecisionsForSmoke.push({
+          aiTurn: state.gameEvents.filter((event) => event.type === "TURN_STARTED" && event.playerId === "ai").length,
+          eventId: state.gameEvents.at(-1)?.id ?? null,
+          goal,
+          timing,
+          bossPlan: currentBossCounterPlan()?.id ?? null,
+          splitScore: split.score,
+          minScore,
+          selected: selected && { cardId: selected.card.id, score: selected.score }
+        });
+      })
+    });
+  };
+  let action = chooseSpell();
   while (action && !state.gameOver) {
     const playedCard = action.card;
     const acted = await playSpell(state.ai, state.player, action.handIndex);
@@ -5063,15 +5082,7 @@ async function aiPlaySpells({
     }
     await sleep(250);
     if (runId !== duelRunId) return;
-    action = chooseAiSpellAction({
-      hand: state.ai.hand,
-      owner: state.ai,
-      rival: state.player,
-      aiStyle: state.aiStyle,
-      turnGoal: liveTurnGoal(),
-      timing,
-      canActivateSpell: (card, handIndex) => validateSpell(state.ai, state.player, card, handIndex).ok
-    });
+    action = chooseSpell();
   }
 }
 
@@ -6924,5 +6935,6 @@ scheduleBrowserSmoke({
   els,
   currentPlayerActions,
   render,
+  aiSpellDecisions: aiSpellDecisionsForSmoke,
   showAiRevealForSmoke: waitForAiReveal
 });

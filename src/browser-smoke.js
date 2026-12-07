@@ -1333,6 +1333,26 @@ async function runTrioStarRebuildSmoke(ctx, cutTribute) {
   setSmokeStatus("passed", `Star AI turn ${star.aiTurn}, ${tokens} token tributes`);
 }
 
+async function runTrioStarPressuredRebuildSmoke(ctx) {
+  const smokeName = "trio-star-pressured-rebuild";
+  setSmokeStatus("running", smokeName);
+  await startSmokeDuel(ctx, "trioStarPressuredRebuild");
+  const cards = buildEngineStateFromUiState(ctx.state).cards;
+  await finishPlayerTurn(ctx);
+  await waitForSmoke(() => ctx.state.ai.field.some((card) => card?.id === "trio-star-herald"), `${smokeName}: Star follows Split`, 32000);
+
+  const decision = ctx.aiSpellDecisions.find(({ aiTurn, timing }) => aiTurn === 1 && timing === "beforeSummon");
+  const { summarizeAscensionDuel } = await import('./finale-balance-audit.js');
+  const report = summarizeAscensionDuel(ctx.state.gameEvents, cards);
+  const star = report.deployments.find(({ god }) => god === "trio-star-herald");
+  if (decision?.goal !== "survive" || decision.splitScore !== 94 || decision.selected?.cardId !== "spark-split" ||
+    star?.aiTurn !== 1 || star.tributes.length !== 3 || star.tributes.filter(({ kind }) => kind === "token").length !== 2 ||
+    report.convergences) {
+    throw new Error(`${smokeName}: expected Split to complete the first Star summon ${JSON.stringify({ decision, star })}`);
+  }
+  setSmokeStatus("passed", "survive scores Split 94 and Star deploys on AI turn 1");
+}
+
 async function runTrioAdaptiveCounterBasicSmoke(ctx) {
   const smokeName = "trio-adaptive-counter-basic";
   setSmokeStatus("running", smokeName);
@@ -7027,7 +7047,8 @@ async function runFinaleAutopilotSmoke(ctx, { smokeName = "finale-autopilot", op
     const rebuild = observeRebuild ? {
       rebuildStop: rebuildStop || "game-over",
       rebuildCheckpoint,
-      starProgress: auditAscensionStarProgress(initialState, ctx.state.gameEvents)
+      starProgress: auditAscensionStarProgress(initialState, ctx.state.gameEvents),
+      aiSpellDecisions: ctx.aiSpellDecisions
     } : {};
     setSmokeStatus("passed", encodeURIComponent(JSON.stringify({ initialLp, ...report, ...rebuild })));
     return;
@@ -11182,7 +11203,7 @@ async function runPostDuelLogReviewSmoke(ctx) {
   setSmokeStatus("passed", "post-duel-log-review");
 }
 
-export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActions, render = null, showAiRevealForSmoke = null }) {
+export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActions, render = null, aiSpellDecisions = null, showAiRevealForSmoke = null }) {
   if (!smoke) return;
   const smokeRuns = {
     "skip-lock": runSkipLockSmoke,
@@ -11199,6 +11220,7 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     "trio-omega-ascension-opening-basic": runTrioOmegaAscensionOpeningBasicSmoke,
     "trio-star-rebuild-cut": (ctx) => runTrioStarRebuildSmoke(ctx, true),
     "trio-star-rebuild-hold": (ctx) => runTrioStarRebuildSmoke(ctx, false),
+    "trio-star-pressured-rebuild": runTrioStarPressuredRebuildSmoke,
     "trio-phase-transition-basic": runTrioPhaseTransitionBasicSmoke,
     "trio-adaptive-counter-basic": runTrioAdaptiveCounterBasicSmoke,
     "trio-backrow-counter-basic": runTrioBackrowCounterBasicSmoke,
@@ -11354,7 +11376,7 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     return;
   }
   window.setTimeout(() => {
-    run({ state, els, currentPlayerActions, render, showAiRevealForSmoke }).catch((error) => {
+    run({ state, els, currentPlayerActions, render, aiSpellDecisions, showAiRevealForSmoke }).catch((error) => {
       setSmokeStatus("failed", error.message);
       console.error(error);
     });

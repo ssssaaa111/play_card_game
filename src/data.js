@@ -808,6 +808,20 @@ export const scenarioSetups = {
     deckShuffleOwners: [],
     aiStyle: "scriptedPressure"
   },
+  trioStarPressuredRebuild: {
+    label: "星曜受压展开",
+    setupVisibility: "internal",
+    text: "对手只剩 900 LP，场上有一只新星侍从，手里有星曜和星火分裂。",
+    goal: "结束回合，观察对手在生存压力下先补足祭品，再独立召唤星曜。",
+    playerLp: 4000,
+    aiLp: 900,
+    playerField: ["solar-vanguard"],
+    playerDeck: ["guard-sigil", "guard-sigil"],
+    aiField: ["nova-squire"],
+    aiHand: ["trio-star-herald", "spark-split"],
+    aiDeck: ["guard-sigil", "guard-sigil"],
+    aiStyle: "scriptedPressure"
+  },
   trioAdaptiveCounterPlanning: {
     label: "三曜战中变招",
     setupVisibility: "internal",
