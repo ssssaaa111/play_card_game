@@ -354,6 +354,7 @@ let deckBrowserPointerStartX = null;
 let handDisplayOrder = [];
 let handOrderMode = "draw";
 let chainHistoryExpanded = false;
+let targetDetailReturn = null;
 const directActivationTracker = createDirectActivationTracker();
 const combatHudDamageStage = createCombatHudDamageStage();
 
@@ -446,6 +447,7 @@ const els = {
   effectLayer: document.querySelector("#effectLayer"),
   choiceActions: document.querySelector("#choiceActions"),
   choiceText: document.querySelector("#choiceText"),
+  compactTargetText: document.querySelector("#compactTargetText"),
   choiceConfirmBtn: document.querySelector("#choiceConfirmBtn"),
   choiceCancelBtn: document.querySelector("#choiceCancelBtn"),
   fusionPreview: document.querySelector("#fusionPreview"),
@@ -5583,7 +5585,7 @@ function showDetail(card) {
   renderFocusedCardInspector();
 }
 
-function openCardDetail(cardOrId) {
+function openCardDetail(cardOrId, options) {
   const view = cardInspectorViewModel(cardOrId, { effectMarkers: focusedCardEffectMarkers(cardOrId) });
   const card = view?.card;
   if (!card) {
@@ -5591,7 +5593,16 @@ function openCardDetail(cardOrId) {
     return;
   }
   state.focusedCard = card;
+  const returnToTarget = options?.returnToTarget || null;
+  targetDetailReturn = returnToTarget;
+  els.cardModal.dataset.returnTo = returnToTarget ? "target" : "";
+  els.zoomClose.textContent = returnToTarget ? "返回目标" : "×";
+  els.zoomClose.setAttribute("aria-label", returnToTarget ? "返回目标选择" : "关闭卡牌详情");
   renderCardDetailModal(document, els, view, { asset: monsterAsset(card) });
+  if (returnToTarget) {
+    directActivationTracker.reset();
+    els.zoomClose.focus({ preventScroll: true });
+  }
   clearPlayerIdleTimers();
 }
 
@@ -5604,7 +5615,13 @@ function openFocusedCardDetail() {
 }
 
 function closeCardDetail() {
+  const returnTo = targetDetailReturn;
+  targetDetailReturn = null;
   hideCardDetailModal(els);
+  if (returnTo && state.pendingTarget === returnTo.pending && !returnTo.root.hidden) {
+    Array.from(returnTo.root.querySelectorAll("[data-target-key]"))
+      .find((button) => button.dataset.targetKey === returnTo.key)?.focus({ preventScroll: true });
+  }
   resetPlayerIdleCountdown();
 }
 
@@ -6625,7 +6642,7 @@ function renderGraveTargets() {
       onSelect: (target, doubleClick) => interactWithPendingSpellTarget(target.owner, target.index, target.zone, {
         directActivate: doubleClick || directActivationTracker.register(`${target.owner}:${target.zone}:${target.index}`)
       }),
-      onDetail: (card) => openCardDetail(cardDefinitionById(card.id) || card)
+      onDetail: (card, key) => openCardDetail(cardDefinitionById(card.id) || card, { returnToTarget: { pending, root, key } })
     });
   }
 }

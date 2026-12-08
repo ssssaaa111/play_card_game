@@ -2696,6 +2696,68 @@ async function runGraveTargetReadabilityBasicSmoke(ctx) {
   setSmokeStatus("passed", smokeName);
 }
 
+async function runShortLandscapeTargetPickerSmoke(ctx) {
+  const smokeName = "short-landscape-target-picker-basic";
+  setSmokeStatus("running", smokeName);
+  await startSmokeDuel(ctx, "protagonistComebackChallenge");
+  const { choiceActions, choiceConfirmBtn, choiceCancelBtn, compactTargetText, graveTargets, cardModal, zoomClose } = ctx.els;
+  const targetCard = (id) => graveTargetCard(ctx.els, id);
+  const openRevive = async () => {
+    clickSmokeElementCenter(handCard(ctx.els, "starwake-recall"), `${smokeName}: open the spell`);
+    await waitForSmoke(
+      () => !graveTargets.hidden && choiceConfirmBtn.disabled && targetCard("astral-comet-ace"),
+      `${smokeName}: both targets available before selection`
+    );
+  };
+
+  clickSmokeElementCenter(handCard(ctx.els, "dawn-edge"), `${smokeName}: open a sole field target`);
+  await waitForSmoke(
+    () => choiceActions.classList.contains("single-target") && !choiceConfirmBtn.disabled,
+    `${smokeName}: sole field target is ready`
+  );
+  if (!compactTargetText.getClientRects().length || !compactTargetText.textContent.includes("星火信使")) {
+    throw new Error(`${smokeName}: compact confirmation did not name the locked field target`);
+  }
+  clickSmokeElementCenter(choiceCancelBtn, `${smokeName}: cancel the sole field target`);
+
+  await openRevive();
+  clickSmokeElementCenter(targetCard("spark-runner"), `${smokeName}: select one grave target`);
+  const detail = targetCard("astral-comet-ace").parentElement.querySelector(".target-option-detail");
+  const listOverflows = graveTargets.scrollHeight > graveTargets.clientHeight + 1;
+  clickSmokeElementCenter(detail, `${smokeName}: open details for the other target`);
+  const scrollTop = graveTargets.scrollTop;
+  if (!cardModal.classList.contains("show") || document.activeElement !== zoomClose || (listOverflows && scrollTop <= 0)) {
+    throw new Error(`${smokeName}: details should open from the target list and focus the return control`);
+  }
+  const detailPanel = cardModal.querySelector(".card-zoom");
+  detailPanel.scrollTop = detailPanel.scrollHeight;
+  const returnRect = zoomClose.getBoundingClientRect();
+  if (!zoomClose.contains(document.elementFromPoint(returnRect.left + returnRect.width / 2, returnRect.top + returnRect.height / 2))) {
+    throw new Error(`${smokeName}: the return control must stay reachable when the details scroll`);
+  }
+  clickSmokeElementCenter(zoomClose, `${smokeName}: return to the scrolled target list`);
+  if (cardModal.classList.contains("show") || document.activeElement !== detail || graveTargets.scrollTop !== scrollTop ||
+      !targetCard("spark-runner").classList.contains("target-selected") || choiceConfirmBtn.disabled ||
+      !compactTargetText.textContent.includes("星火信使")) {
+    throw new Error(`${smokeName}: returning must preserve scroll, target, and focus`);
+  }
+  clickSmokeElementCenter(choiceCancelBtn, `${smokeName}: cancel the selected target`);
+  if (ctx.state.pendingTarget || !choiceActions.hidden ||
+      !handCard(ctx.els, "starwake-recall") || ctx.state.player.grave.length !== 2) {
+    throw new Error(`${smokeName}: canceling the picker must leave both cards and the spell in place`);
+  }
+
+  await openRevive();
+  clickSmokeElementCenter(targetCard("astral-comet-ace"), `${smokeName}: choose ace from the list`);
+  clickSmokeElementCenter(choiceConfirmBtn, `${smokeName}: confirm the revival`);
+  await waitForSmoke(
+    () => !ctx.state.pendingTarget && ctx.state.player.field.some((card) => card?.id === "astral-comet-ace") &&
+      ctx.state.player.grave.some((card) => card?.id === "spark-runner"),
+    `${smokeName}: only the confirmed target leaves the grave`
+  );
+  setSmokeStatus("passed", `${window.innerWidth}×${window.innerHeight}, restored target list at ${scrollTop}px`);
+}
+
 async function runMechanicsRegressionBasicSmoke(ctx) {
   setSmokeStatus("running", "mechanics-regression-basic");
   await startSmokeDuel(ctx, "splitToken");
@@ -11295,6 +11357,7 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     "token-readability-basic": runTokenReadabilityBasicSmoke,
     "graveyard-summon-basic": runGraveyardSummonBasicSmoke,
     "grave-target-readability-basic": runGraveTargetReadabilityBasicSmoke,
+    "short-landscape-target-picker-basic": runShortLandscapeTargetPickerSmoke,
     "mechanics-regression-basic": runMechanicsRegressionBasicSmoke,
     "duel-layout-density-basic": runDuelLayoutDensityBasicSmoke,
     "mobile-hand-choice-fit-basic": runMobileHandChoiceFitBasicSmoke,

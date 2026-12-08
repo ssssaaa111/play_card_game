@@ -96,7 +96,7 @@ export function renderTargetOptions({ document, root, targets, selection, select
       details.textContent = "详情";
       details.setAttribute("aria-label", `查看${view.name}详情`);
       details.dataset.targetKey = `detail:${button.dataset.targetKey}`;
-      details.addEventListener("click", () => onDetail(target.card));
+      details.addEventListener("click", () => onDetail(target.card, details.dataset.targetKey));
       row.appendChild(details);
     }
     root.appendChild(row);

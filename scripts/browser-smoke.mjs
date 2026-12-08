@@ -35,6 +35,7 @@ const SMOKE_VIEWPORTS = {
   "hand-reorder-basic": { width: 390, height: 844 },
   // Headless Chrome applies --window-size to the outer window on Windows; this yields an 844x390 content viewport.
   "landscape-hand-choice-fit-basic": { width: 866, height: 488 },
+  "short-landscape-target-picker-basic": { width: 590, height: 394 },
   "fusion-occlusion-desktop": { width: 1280, height: 720 },
   "fusion-occlusion-tablet": { width: 768, height: 1024 },
   "fusion-occlusion-landscape": { width: 1024, height: 600 },
@@ -56,6 +57,7 @@ const DEFAULT_SMOKES = [
   "equipment-spell",
   "effect-marker-stacking-basic",
   "support-target-readability-basic",
+  "short-landscape-target-picker-basic",
   "ai-fusion-planning-basic",
   "fusion-occlusion-desktop",
   "fusion-occlusion-tablet",

@@ -6,7 +6,7 @@
   <title>星魂决斗 - 卡牌对战原型</title>
   <link rel="stylesheet" href="styles.css?v=20261209-hand-touch-1" />
   <link rel="stylesheet" href="duel-table.css?v=20261209-hand-touch-1" />
-  <link rel="stylesheet" href="target-selection.css" />
+  <link rel="stylesheet" href="target-selection.css?v=20261209-short-targets-1" />
   <link rel="stylesheet" href="ai-action.css?v=20261014-ai-action-flow-1" />
   <link rel="stylesheet" href="ui-polish.css?v=20261010-choice-flow-1" />
   <link rel="stylesheet" href="duel-focus.css?v=20261021-focus-pass-1" />
@@ -351,6 +351,7 @@
             <button class="btn small-action" id="fusionPreviewDetail" type="button">查看结果详情</button>
           </div>
           <span id="choiceText" aria-live="polite">选择一张卡</span>
+          <span id="compactTargetText" aria-live="polite" hidden></span>
           <div class="target-options" id="fieldTargets" aria-label="可选目标" hidden></div>
           <div class="grave-targets" id="graveTargets" hidden></div>
           <button class="btn primary" id="choiceConfirmBtn" type="button">确认</button>
@@ -644,6 +645,6 @@
   </div>
 
   <script type="module" src="src/duel-table.js?v=20260901-field-clearance-1"></script>
-  <script type="module" src="src/app.js?v=20261209-hand-touch-1"></script>
+  <script type="module" src="src/app.js?v=20261209-short-targets-1"></script>
 </body>
 </html>

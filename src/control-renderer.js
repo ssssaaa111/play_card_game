@@ -126,6 +126,11 @@ export function buildDuelControlsView({
     choice: {
       hidden: !showChoiceActions,
       text: choiceText,
+      compactTargetText: hasTarget && pendingTarget.effect !== "splitToken"
+        ? targetSelectionStatus?.complete
+          ? `${pendingTarget.cardName} → ${targetSelectionStatus.selectedName}`
+          : `${pendingTarget.cardName} · ${targetSelectionStatus?.legalCount ?? 0} 个可选`
+        : "",
       confirmText: currentConfirmLabel,
       confirmDisabled: hasTarget ? !targetSelectionStatus?.complete : !selectedHandReady,
       cancelText: cancelLabel,
@@ -213,6 +218,12 @@ export function renderDuelControls(elements, view) {
       elements.choiceConfirmBtn.disabled = view.choice.confirmDisabled;
       elements.choiceCancelBtn.textContent = view.choice.cancelText;
       elements.choiceCancelBtn.disabled = view.choice.cancelDisabled;
+    }
+    if (elements.compactTargetText) {
+      elements.compactTargetText.hidden = view.choice.hidden || !view.choice.compactTargetText;
+      if (elements.compactTargetText.textContent !== view.choice.compactTargetText) {
+        elements.compactTargetText.textContent = view.choice.compactTargetText;
+      }
     }
     elements.choiceActions.classList.toggle("fusion-choice", view.choice.fusion);
     elements.choiceActions.classList.toggle("material-choice", view.choice.material);
