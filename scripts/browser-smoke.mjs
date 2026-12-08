@@ -12,7 +12,9 @@ const SMOKE_VIRTUAL_BUDGETS = {
   "trio-ascension-attack-opening": 240000,
   "trio-ascension-hold-opening": 240000,
   "trio-ascension-attack-rebuild": 360000,
-  "trio-ascension-hold-rebuild": 360000
+  "trio-ascension-hold-rebuild": 360000,
+  "trio-ascension-attack-late": 580000,
+  "trio-ascension-hold-late": 580000
 };
 const SMOKE_VIEWPORTS = {
   "spectator-layout-desktop": { width: 1920, height: 1080 },

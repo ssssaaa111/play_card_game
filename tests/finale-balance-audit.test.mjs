@@ -10,6 +10,7 @@ import {
   auditAscensionStarProgress,
   compareAscensionRebuildRuns,
   summarizeAscensionDuel,
+  summarizeAscensionLateRuns,
   summarizeAscensionRuns,
   summarizeFinalePressureSamples,
   simulateFinaleDeployment
@@ -108,6 +109,65 @@ test("rebuild audit attributes removals after Moon and identifies a draw from th
   assert.equal(report.aiCardsDrawn, 14);
   assert.equal(report.firstTailDrawAiTurn, 2);
   assert.deepEqual(report.rebuildBodiesDestroyed, [{ cardId: "spark-fragment-token", aiTurnsElapsed: 1 }]);
+});
+
+test("late audit distinguishes matching copies, a distinct hand overlap and resolved convergence", () => {
+  const setup = buildScenarioState({
+    playerDeck: [],
+    aiDeck: ["trio-star-herald"],
+    aiField: ["iron-guardian", "nova-squire", "void-hound"],
+    aiHand: ["trio-moon-warden", "trio-moon-warden"]
+  });
+  const initial = buildEngineStateFromUiState({
+    player: { ...createDuelist("player"), ...setup.player },
+    ai: { ...createDuelist("ai"), ...setup.ai },
+    turn: "ai",
+    phase: Phase.draw
+  });
+  const [moon] = initial.players.ai.hand;
+  const [star] = initial.players.ai.deck;
+  const tailCardIds = new Set([star]);
+  const engine = new GameEngine(initial);
+  engine.dispatch({ type: "RESOLVE_TURN_DRAW", playerId: "ai" });
+  const drawEvents = engine.getState().events;
+  const beforeSummon = auditAscensionStarProgress(initial, drawEvents, { tailCardIds });
+  assert.deepEqual(beforeSummon.lateConvergence.firstOverlap.gods, ["trio-moon-warden", "trio-star-herald"]);
+  assert.equal(beforeSummon.lateConvergence.firstOverlap.eventId, drawEvents.find(({ type }) => type === "CARDS_DRAWN").id);
+  assert.equal(beforeSummon.lateConvergence.firstLegalSummon, null);
+  assert.equal(summarizeAscensionDuel(drawEvents, initial.cards, { tailCardIds }).convergences, 0);
+
+  engine.dispatch({ type: "SUMMON_MONSTER", playerId: "ai", cardId: moon, index: 0, tributeCardIds: initial.players.ai.monsterZone });
+  const events = engine.getState().events;
+  const starProgress = auditAscensionStarProgress(initial, events, { tailCardIds });
+  const duel = summarizeAscensionDuel(events, initial.cards, { tailCardIds });
+  assert.equal(starProgress.lateConvergence.firstLegalSummon.sourceGod, "trio-moon-warden");
+  assert.equal(starProgress.starSummonedAiTurn, null);
+  assert.deepEqual(duel.convergenceEvents, [{
+    aiTurn: 0,
+    afterTailDraw: true,
+    sourceGod: "trio-moon-warden",
+    joinedGods: ["trio-star-herald"]
+  }]);
+  assert.equal(summarizeAscensionDuel(events, initial.cards).convergenceEvents[0].afterTailDraw, false);
+
+  const summary = summarizeAscensionLateRuns([
+    { ...duel, starProgress, turns: 19, winner: "ai" },
+    { ...summarizeAscensionDuel(drawEvents, initial.cards, { tailCardIds }), starProgress: beforeSummon, turns: 41 }
+  ]);
+  assert.deepEqual(summary, {
+    games: 2,
+    completedGames: 1,
+    averageCompletedTurns: 19,
+    averageObservedTurns: 30,
+    starDebuts: 1,
+    starDebutRate: 0.5,
+    independentStarDebuts: 0,
+    reachedTail: 2,
+    tailHandOverlap: 2,
+    tailLegalSummon: 1,
+    tailConvergenceGames: 1,
+    preTailConvergenceGames: 0
+  });
 });
 
 test("rebuild comparison reports an exact delay only for matching checkpoints and observed Star deployments", () => {

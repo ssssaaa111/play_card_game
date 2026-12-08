@@ -6927,7 +6927,7 @@ async function autopilotAttack(ctx, smokeName, {
   return true;
 }
 
-async function runFinaleAutopilotSmoke(ctx, { smokeName = "finale-autopilot", openingAttack, rebuildAttack } = {}) {
+async function runFinaleAutopilotSmoke(ctx, { smokeName = "finale-autopilot", openingAttack, rebuildAttack, observeLateGame = false } = {}) {
   const ascension = openingAttack !== undefined;
   const observeRebuild = rebuildAttack !== undefined;
   setSmokeStatus("running", smokeName);
@@ -6938,6 +6938,7 @@ async function runFinaleAutopilotSmoke(ctx, { smokeName = "finale-autopilot", op
     .reduce((total, event) => total + event.count, 0);
   const fixedDrawsRemaining = scenarioSetups.protagonistTrioOmegaAscension.aiDeckShuffleRange[0] - initialOpponentDraws;
   const tailCardIds = new Set(ascension ? ctx.state.ai.deck.slice(fixedDrawsRemaining).map((card) => card.uid) : []);
+  const timeLimit = observeLateGame ? 560000 : observeRebuild ? 340000 : ascension ? 220000 : 50000;
   const startedAt = Date.now();
   let idle = 0;
   let lastSignature = finaleAutopilotSignature(ctx.state);
@@ -6949,7 +6950,7 @@ async function runFinaleAutopilotSmoke(ctx, { smokeName = "finale-autopilot", op
   while (!ctx.state.gameOver) {
     steps += 1;
     if (steps > 500) throw new Error(`${smokeName}: step limit. ${smokeDebug(ctx)}`);
-    if (Date.now() - startedAt > (observeRebuild ? 340000 : ascension ? 220000 : 50000)) throw new Error(`${smokeName}: time limit. ${smokeDebug(ctx)}`);
+    if (Date.now() - startedAt > timeLimit) throw new Error(`${smokeName}: time limit. ${smokeDebug(ctx)}`);
     if (await respondToOpenChain(ctx, smokeName)) continue;
     if (ascension && ctx.els.aiRevealModal?.classList.contains("show") && !ctx.els.aiRevealContinue.disabled) {
       clickSmokeElement(ctx.els.aiRevealContinue, `${smokeName}: continue opponent reveal`);
@@ -6987,11 +6988,15 @@ async function runFinaleAutopilotSmoke(ctx, { smokeName = "finale-autopilot", op
         event.summonType === "tribute" && eventReferencesTemplate(event, "trio-moon-warden"))) {
         rebuildCheckpoint = ascensionRebuildCheckpoint(ctx.state, rivalTurns);
       }
-      const tailDrawn = rivalEvents.some((event) => event.type === "CARDS_DRAWN" && event.cardIds.some((id) => tailCardIds.has(id)));
-      const starDeployed = rivalEvents.some((event) => event.type === "MONSTER_SUMMONED" &&
-        event.summonType === "tribute" && eventReferencesTemplate(event, "trio-star-herald"));
-      if (starDeployed && tailDrawn) rebuildStop = "star-and-tail-observed";
-      else if (rivalTurns >= 12) rebuildStop = "observation-limit";
+      if (observeLateGame) {
+        if (rivalTurns >= 20) rebuildStop = "observation-limit";
+      } else {
+        const tailDrawn = rivalEvents.some((event) => event.type === "CARDS_DRAWN" && event.cardIds.some((id) => tailCardIds.has(id)));
+        const starDeployed = rivalEvents.some((event) => event.type === "MONSTER_SUMMONED" &&
+          event.summonType === "tribute" && eventReferencesTemplate(event, "trio-star-herald"));
+        if (starDeployed && tailDrawn) rebuildStop = "star-and-tail-observed";
+        else if (rivalTurns >= 12) rebuildStop = "observation-limit";
+      }
       if (rebuildStop) break;
     }
     if (await resolveAutopilotTribute(ctx, smokeName)) continue;
@@ -7041,13 +7046,13 @@ async function runFinaleAutopilotSmoke(ctx, { smokeName = "finale-autopilot", op
     if (report.openingTributeBodiesDestroyed !== Number(openingAttack)) {
       throw new Error(`${smokeName}: first-turn tribute disruption did not match the chosen line`);
     }
-    if (report.convergences || report.deployments.some(({ tributes }) =>
+    if ((!observeLateGame && report.convergences) || report.deployments.some(({ tributes }) =>
       tributes.length !== 3 || tributes.some(({ cardId }) => cloneCardById(cardId)?.archetype === "三曜神格")
     )) throw new Error(`${smokeName}: unexpected trio deployment ${JSON.stringify(report)}`);
     const rebuild = observeRebuild ? {
       rebuildStop: rebuildStop || "game-over",
       rebuildCheckpoint,
-      starProgress: auditAscensionStarProgress(initialState, ctx.state.gameEvents),
+      starProgress: auditAscensionStarProgress(initialState, ctx.state.gameEvents, { tailCardIds }),
       aiSpellDecisions: ctx.aiSpellDecisions
     } : {};
     setSmokeStatus("passed", encodeURIComponent(JSON.stringify({ initialLp, ...report, ...rebuild })));
@@ -11299,6 +11304,12 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     "trio-ascension-hold-opening": (ctx) => runFinaleAutopilotSmoke(ctx, { smokeName: smoke, openingAttack: false }),
     "trio-ascension-attack-rebuild": (ctx) => runFinaleAutopilotSmoke(ctx, { smokeName: smoke, openingAttack: true, rebuildAttack: true }),
     "trio-ascension-hold-rebuild": (ctx) => runFinaleAutopilotSmoke(ctx, { smokeName: smoke, openingAttack: true, rebuildAttack: false }),
+    "trio-ascension-attack-late": (ctx) => runFinaleAutopilotSmoke(ctx, {
+      smokeName: smoke, openingAttack: true, rebuildAttack: true, observeLateGame: true
+    }),
+    "trio-ascension-hold-late": (ctx) => runFinaleAutopilotSmoke(ctx, {
+      smokeName: smoke, openingAttack: true, rebuildAttack: false, observeLateGame: true
+    }),
     "hand-summon-block-probe": runHandSummonBlockProbeSmoke,
     "summon-click-race-probe": runSummonClickRaceProbeSmoke,
     "redirect-prompt": runRedirectPromptSmoke,
