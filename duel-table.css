@@ -6135,3 +6135,45 @@ body:has(.phase-stage.is-active) .toast.show {
     max-height: calc(48dvh - 110px);
   }
 }
+
+#handTouchGuide {
+  display: none;
+}
+
+@media (orientation: portrait) and (max-width: 1040px),
+       (orientation: landscape) and (max-height: 540px) and (max-width: 1040px) {
+  .solo-hand > .card.hand-direct-reorder { touch-action: pan-x; }
+
+  .solo-hand > .card.hand-direct-reorder .card-head {
+    padding-inline-end: 34px;
+  }
+
+  .solo-hand .hand-reorder-grip {
+    position: absolute;
+    z-index: 5;
+    inset: 5px 5px auto auto;
+    display: grid;
+    inline-size: 32px;
+    block-size: 28px;
+  }
+
+  .hand-toolbar:has(#handTouchGuide) #handOrderStatus { display: none; }
+
+  #handTouchGuide {
+    display: block;
+    min-width: 0;
+    color: #aebfce;
+    font-size: 10px;
+    line-height: 1.2;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 540px) and (max-width: 1040px) {
+  /* Let adjacent cards share the short viewport while a player reorders them. */
+  .solo-hand {
+    scroll-snap-type: none;
+    overscroll-behavior-y: contain;
+  }
+
+  .solo-hand > .card.hand-direct-reorder { touch-action: pan-y; }
+}

@@ -3649,6 +3649,9 @@ async function runLandscapeHandChoiceFitBasicSmoke(ctx) {
   if (!hand || !handPanel || !selectedCard) {
     throw new Error("landscape-hand-choice-fit-basic: required hand regions are missing");
   }
+  if (getComputedStyle(hand).scrollSnapType !== "none") {
+    throw new Error("landscape-hand-choice-fit-basic: the short hand must be able to stop between adjacent cards");
+  }
 
   clickSmokeElement(selectedCard, "landscape-hand-choice-fit-basic: select guard sigil");
   await waitForSmoke(
@@ -10475,7 +10478,7 @@ async function runHandReorderBasicSmoke(ctx) {
   }, `${smokeName}: reset restores opening order after direct sort`);
 
   const PointerCtor = window.PointerEvent || window.MouseEvent;
-  const dragInsert = async ({ source, target, pointerId, expectedIds, liveRender = false, cancel = false, label }) => {
+  const dragInsert = async ({ source, target, pointerId, expectedIds, pointerType = "mouse", liveRender = false, cancel = false, label }) => {
     const handCards = Array.from(ctx.els.hand.querySelectorAll('[data-zone="hand"]'));
     const firstRect = handCards[0].getBoundingClientRect();
     const secondRect = handCards[1].getBoundingClientRect();
@@ -10494,14 +10497,17 @@ async function runHandReorderBasicSmoke(ctx) {
     revealInHand(source);
     const sourceRect = source.getBoundingClientRect();
     const targetBeforeScroll = target.getBoundingClientRect();
-    const sourceX = sourceRect.left + sourceRect.width / 2;
-    const sourceY = sourceRect.top + sourceRect.height / 2;
+    const dragHandle = pointerType === "touch" ? source.querySelector(".hand-reorder-grip") : source;
+    const handleRect = dragHandle.getBoundingClientRect();
+    const sourceX = handleRect.left + handleRect.width / 2;
+    const sourceY = handleRect.top + handleRect.height / 2;
     const direction = Math.sign(vertical ? targetBeforeScroll.top - sourceRect.top : targetBeforeScroll.left - sourceRect.left) || 1;
-    source.dispatchEvent(new PointerCtor("pointerdown", {
+    dragHandle.dispatchEvent(new PointerCtor("pointerdown", {
       bubbles: true,
       cancelable: true,
       pointerId,
-      pointerType: "mouse",
+      pointerType,
+      isPrimary: true,
       button: 0,
       buttons: 1,
       clientX: sourceX,
@@ -10511,11 +10517,11 @@ async function runHandReorderBasicSmoke(ctx) {
       bubbles: true,
       cancelable: true,
       pointerId,
-      pointerType: "mouse",
+      pointerType,
       button: 0,
       buttons: 1,
-      clientX: sourceX + (vertical ? 0 : direction * 8),
-      clientY: sourceY + (vertical ? direction * 8 : 0)
+      clientX: sourceX + (vertical ? 0 : direction * 14),
+      clientY: sourceY + (vertical ? direction * 14 : 0)
     }));
     revealInHand(target);
     const targetRect = target.getBoundingClientRect();
@@ -10525,7 +10531,7 @@ async function runHandReorderBasicSmoke(ctx) {
       bubbles: true,
       cancelable: true,
       pointerId,
-      pointerType: "mouse",
+      pointerType,
       button: 0,
       buttons: 1,
       clientX,
@@ -10612,11 +10618,28 @@ async function runHandReorderBasicSmoke(ctx) {
   };
 
   let cardsForDrag = Array.from(ctx.els.hand.querySelectorAll('[data-zone="hand"]'));
+  const firstFace = cardsForDrag[0].querySelector(".card-head");
+  const firstGrip = cardsForDrag[0].querySelector(".hand-reorder-grip");
+  if (getComputedStyle(cardsForDrag[0]).touchAction !== "pan-x" ||
+      !firstGrip?.getClientRects().length || getComputedStyle(firstGrip).touchAction !== "none") {
+    throw new Error(`${smokeName}: portrait card face must allow horizontal scrolling and reserve reordering for its grip`);
+  }
+  const touch = { pointerType: "touch", pointerId: 72, isPrimary: true, bubbles: true, cancelable: true };
+  const faceRect = firstFace.getBoundingClientRect();
+  const clientX = faceRect.left + faceRect.width / 2;
+  const clientY = faceRect.top + faceRect.height / 2;
+  firstFace.dispatchEvent(new PointerCtor("pointerdown", { ...touch, clientX, clientY, button: 0 }));
+  firstFace.dispatchEvent(new PointerCtor("pointermove", { ...touch, clientX: clientX - 60, clientY }));
+  if (ctx.els.hand.classList.contains("is-reordering")) {
+    throw new Error(`${smokeName}: a touch swipe on the face must not start reordering`);
+  }
+  firstFace.dispatchEvent(new PointerCtor("pointerup", touch));
   const rightToLeftOrder = [displayBefore.at(-1), ...displayBefore.slice(0, -1)];
   await dragInsert({
     source: cardsForDrag.at(-1),
     target: cardsForDrag[0],
     pointerId: 73,
+    pointerType: "touch",
     expectedIds: rightToLeftOrder,
     label: "right-to-left drag"
   });

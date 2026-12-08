@@ -6586,6 +6586,7 @@ function renderHand(animationKey) {
     },
     fusionSelectedUids: state.pendingFusion ? selectedFusionHandUids() : [],
     directReorder: showToolbar,
+    reorderGrip: true,
     onMoveCard: moveDisplayedHandCard,
     onInsertCard: insertDisplayedHandCard,
     onCardDetail: openCardDetail,

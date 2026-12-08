@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>星魂决斗 - 卡牌对战原型</title>
-  <link rel="stylesheet" href="styles.css?v=20261204-deck-backup-1" />
-  <link rel="stylesheet" href="duel-table.css?v=20260901-field-clearance-1" />
+  <link rel="stylesheet" href="styles.css?v=20261209-hand-touch-1" />
+  <link rel="stylesheet" href="duel-table.css?v=20261209-hand-touch-1" />
   <link rel="stylesheet" href="target-selection.css" />
   <link rel="stylesheet" href="ai-action.css?v=20261014-ai-action-flow-1" />
   <link rel="stylesheet" href="ui-polish.css?v=20261010-choice-flow-1" />
@@ -288,11 +288,12 @@
       <div class="hand-stack">
         <div class="hand-toolbar" id="handToolbar" hidden>
           <span id="handOrderStatus">拖到卡牌之间插入 · 双方回合均可整理</span>
+          <span id="handTouchGuide">滑动浏览 · 拖把手排序</span>
           <button class="btn ghost hand-order-shortcut" id="handSortType" type="button" hidden aria-pressed="false" title="立即按怪兽、魔法、陷阱整理；后续抽牌会继续按类型归位">按类型</button>
           <button class="btn ghost hand-order-shortcut" id="handResetOrder" type="button" hidden>恢复顺序</button>
           <button class="ai-history-toggle" id="aiHistoryToggle" type="button" hidden>回看对手</button>
         </div>
-        <div class="hand" id="hand"></div>
+        <div class="hand solo-hand" id="hand"></div>
       </div>
       <aside class="hand-command" id="handCommand" aria-label="战术指令">
         <div class="hand-command-head">
@@ -643,6 +644,6 @@
   </div>
 
   <script type="module" src="src/duel-table.js?v=20260901-field-clearance-1"></script>
-  <script type="module" src="src/app.js?v=20261204-deck-backup-1"></script>
+  <script type="module" src="src/app.js?v=20261209-hand-touch-1"></script>
 </body>
 </html>
