@@ -447,7 +447,7 @@ const els = {
   effectLayer: document.querySelector("#effectLayer"),
   choiceActions: document.querySelector("#choiceActions"),
   choiceText: document.querySelector("#choiceText"),
-  compactTargetText: document.querySelector("#compactTargetText"),
+  compactChoiceText: document.querySelector("#compactChoiceText"),
   choiceConfirmBtn: document.querySelector("#choiceConfirmBtn"),
   choiceCancelBtn: document.querySelector("#choiceCancelBtn"),
   fusionPreview: document.querySelector("#fusionPreview"),
@@ -6062,6 +6062,7 @@ function render(animationKey = "") {
     targetPrompt,
     targetSelectionStatus: targetSelectionDisplay,
     fusionStatus,
+    selectionCompactText: tributeDisplay?.compactText || fusionDisplay?.compactText || "",
     selectionPrompt: state.pendingTribute
       ? tributeSingleChoice
         ? `${state.pendingTribute.cardName} · 祭品已锁定：${tributeDisplay.selectedNames.join("、")}`

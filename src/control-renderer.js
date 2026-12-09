@@ -20,6 +20,7 @@ export function buildDuelControlsView({
   targetSelectionStatus = null,
   fusionStatus = null,
   selectionPrompt = "",
+  selectionCompactText = "",
   confirmLabel = "确认",
   selectionMode = "",
   placementKind = "",
@@ -65,9 +66,16 @@ export function buildDuelControlsView({
   const modeTitle = selectedPlayerMonsterModeReason || "切换所选怪兽的攻击／守备表示";
   const modeActionText = selectedMonsterInDefense ? "转攻击" : "转守备";
   let choiceText = "";
+  let compactChoiceText = selectionCompactText;
 
   if (hasTarget) {
     choiceText = targetSelectionStatus?.text || targetPrompt;
+    compactChoiceText = "";
+    if (pendingTarget.effect !== "splitToken") {
+      compactChoiceText = targetSelectionStatus?.complete
+        ? `${pendingTarget.cardName} → ${targetSelectionStatus.selectedName}`
+        : `${pendingTarget.cardName} · ${targetSelectionStatus?.legalCount ?? 0} 个可选`;
+    }
   } else if (hasFusion) {
     const fusionName = pendingFusion?.cardName || selectedHandName;
     choiceText = selectionPrompt || (fusionStatus?.needsResult
@@ -126,11 +134,7 @@ export function buildDuelControlsView({
     choice: {
       hidden: !showChoiceActions,
       text: choiceText,
-      compactTargetText: hasTarget && pendingTarget.effect !== "splitToken"
-        ? targetSelectionStatus?.complete
-          ? `${pendingTarget.cardName} → ${targetSelectionStatus.selectedName}`
-          : `${pendingTarget.cardName} · ${targetSelectionStatus?.legalCount ?? 0} 个可选`
-        : "",
+      compactText: compactChoiceText,
       confirmText: currentConfirmLabel,
       confirmDisabled: hasTarget ? !targetSelectionStatus?.complete : !selectedHandReady,
       cancelText: cancelLabel,
@@ -219,10 +223,10 @@ export function renderDuelControls(elements, view) {
       elements.choiceCancelBtn.textContent = view.choice.cancelText;
       elements.choiceCancelBtn.disabled = view.choice.cancelDisabled;
     }
-    if (elements.compactTargetText) {
-      elements.compactTargetText.hidden = view.choice.hidden || !view.choice.compactTargetText;
-      if (elements.compactTargetText.textContent !== view.choice.compactTargetText) {
-        elements.compactTargetText.textContent = view.choice.compactTargetText;
+    if (elements.compactChoiceText) {
+      elements.compactChoiceText.hidden = view.choice.hidden || !view.choice.compactText;
+      if (elements.compactChoiceText.textContent !== view.choice.compactText) {
+        elements.compactChoiceText.textContent = view.choice.compactText;
       }
     }
     elements.choiceActions.classList.toggle("fusion-choice", view.choice.fusion);

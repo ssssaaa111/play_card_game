@@ -1,6 +1,5 @@
 /* Target choices occupy the hand area, leaving the board available to click. */
 #cardModal.show { z-index: 220; }
-#compactTargetText { display: none; }
 #cardModal[data-return-to="target"] #zoomClose {
   width: auto;
   min-width: 84px;
@@ -315,17 +314,6 @@ body[data-duel-targeting="attack"] #app .duel-table .slot.attack-target::after {
   body:not([data-online-status]) #app #choiceActions.target-choice:not(.split-choice)::before,
   body:not([data-online-status]) #app #choiceActions.target-choice:not(.split-choice) #choiceText {
     display: none;
-  }
-
-  #app #choiceActions.target-choice #compactTargetText:not([hidden]) {
-    display: block;
-    grid-column: 1 / -1;
-    padding: 3px 2px;
-    color: #e9fbf8;
-    font-size: 12px;
-    font-weight: 750;
-    line-height: 1.35;
-    overflow-wrap: anywhere;
   }
 
   body:not([data-online-status]) #app #choiceActions.target-choice:not(.split-choice) :is(.target-options, .grave-targets) {

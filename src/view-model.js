@@ -189,6 +189,7 @@ export function buildTributeSelectionDisplay({
     requirementText,
     selectionText,
     instructionText,
+    compactText: `${cardName}\n祭品 ${selectedCount} / ${required} · ${complete ? "已齐备" : `还差 ${remainingCount} 只`}`,
     text: [requirementText, selectionText, instructionText].join("\n")
   };
 }
@@ -253,6 +254,7 @@ export function buildFusionSelectionDisplay({
       requirementText,
       selectionText: "",
       remainingText: "",
+      compactText: `${sourceName} · 选择融合结果`,
       text: `${titleText}\n${requirementText}`
     };
   }
@@ -293,9 +295,11 @@ export function buildFusionSelectionDisplay({
   const titleText = `融合召唤「${resultName}」`;
   const requirementText = `需要素材：${normalizedRequirements.map(fusionRequirementLabel).join("、")}。`;
   const selectionText = `已选择 ${selectedCount} / ${requiredCount}：${selectedNames.length ? selectedNames.join("、") : "无"}`;
+  const missingNames = remaining.map(fusionRequirementLabel).join("、");
   const remainingText = complete
     ? "素材齐备，确认后完成融合召唤。"
-    : `还缺素材：${remaining.map(fusionRequirementLabel).join("、")}。`;
+    : `还缺素材：${missingNames}。`;
+  const compactStatus = complete ? "已齐备" : missingNames ? `还缺 ${missingNames}` : "请检查素材";
   return {
     sourceName,
     resultName,
@@ -308,6 +312,7 @@ export function buildFusionSelectionDisplay({
     requirementText,
     selectionText,
     remainingText,
+    compactText: `${resultName}\n素材 ${selectedCount} / ${requiredCount} · ${compactStatus}`,
     text: [titleText, requirementText, selectionText, remainingText].join("\n")
   };
 }

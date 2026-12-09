@@ -6177,3 +6177,78 @@ body:has(.phase-stage.is-active) .toast.show {
 
   .solo-hand > .card.hand-direct-reorder { touch-action: pan-y; }
 }
+
+#compactChoiceText { display: none; }
+
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 1040px) {
+  #app #choiceActions:is(.target-choice, .material-choice) #compactChoiceText:not([hidden]) {
+    display: block;
+    grid-column: 1 / -1;
+    padding: 3px 2px;
+    color: #e9fbf8;
+    font-size: 12px;
+    font-weight: 750;
+    line-height: 1.35;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+
+  #app .hand-command > #choiceActions.material-choice:has(#compactChoiceText:not([hidden])) {
+    max-height: calc(100dvh - max(8px, var(--safe-area-top)) - 62px - clamp(78px, 26dvh, 140px));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto minmax(0, 1fr) 42px;
+    gap: 6px;
+    padding: 8px;
+    overflow: hidden;
+  }
+
+  #app #choiceActions.material-choice:has(#compactChoiceText:not([hidden])) #choiceText {
+    display: none;
+  }
+
+  #app #choiceActions.material-choice:has(#compactChoiceText:not([hidden])) .timer-progress {
+    position: absolute;
+    inset: 0 0 auto;
+    width: 100%;
+    margin: 0;
+  }
+
+  #app #choiceActions.material-choice:has(#compactChoiceText:not([hidden])) #choiceConfirmBtn,
+  #app #choiceActions.material-choice:has(#compactChoiceText:not([hidden])) #choiceCancelBtn {
+    grid-row: 3;
+    grid-column: auto;
+    width: 100%;
+    min-width: 0;
+    min-height: 42px;
+  }
+
+  #app #choiceActions.fusion-choice:not(.single-choice) > .fusion-preview:not([hidden]) {
+    grid-area: 2 / 1 / 3 / -1;
+    min-height: 0;
+    align-content: start;
+    padding: 2px;
+    border: 0;
+    background: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  #app #choiceActions.fusion-choice :is(.fusion-preview-copy, .fusion-preview-materials, #fusionPreviewDetail:disabled) {
+    display: none;
+  }
+
+  #app #choiceActions.fusion-choice .fusion-result-choices {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+
+  #app #choiceActions.fusion-choice .fusion-result-option {
+    min-height: 42px;
+    padding: 5px 8px;
+  }
+
+  #app #choiceActions.fusion-choice .fusion-result-option span {
+    font-size: 10px;
+    -webkit-line-clamp: unset;
+  }
+}

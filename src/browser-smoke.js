@@ -2479,7 +2479,22 @@ async function runFusionReadabilityBasicSmoke(ctx) {
   setSmokeStatus("passed", "fusion-readability-basic");
 }
 
-async function runFusionOcclusionSmoke(ctx) {
+function assertShortMaterialControls(ctx, summary, canConfirm) {
+  const { choiceActions, compactChoiceText, choiceConfirmBtn, choiceCancelBtn } = ctx.els;
+  if (!compactChoiceText.textContent.includes(summary) || (!choiceConfirmBtn.disabled) !== canConfirm || choiceCancelBtn.disabled) {
+    throw new Error(`short material picker: expected ${summary} with confirm ${canConfirm ? "enabled" : "disabled"}`);
+  }
+  const panel = choiceActions.getBoundingClientRect();
+  for (const element of [compactChoiceText, choiceConfirmBtn, choiceCancelBtn]) {
+    const box = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    if (!box.height || box.top < panel.top || box.bottom > panel.bottom + 1 || !element.contains(hit)) {
+      throw new Error(`short material picker: ${element.id} is clipped at ${window.innerWidth}×${window.innerHeight}`);
+    }
+  }
+}
+
+async function runFusionOcclusionSmoke(ctx, { shortLandscape = false } = {}) {
   setSmokeStatus("running", "fusion-occlusion");
   await startSmokeDuel(ctx, "fusionMixedMaterials");
   clickSmokeElement(handCard(ctx.els, "starforge-fusion"), "fusion-occlusion: select fusion spell");
@@ -2491,6 +2506,7 @@ async function runFusionOcclusionSmoke(ctx) {
       ctx.els.choiceActions?.classList.contains("single-choice"),
     "fusion-occlusion: unique combination starts compact"
   );
+  if (shortLandscape) assertShortMaterialControls(ctx, "素材 2 / 2 · 已齐备", true);
   clickSmokeElementCenter(fieldCard(ctx.els, "player", "ember-drake"), "fusion-occlusion: expand material selection");
   await waitForSmoke(
     () => ctx.state.pendingFusion?.selectedIndexes?.length === 0 &&
@@ -2517,12 +2533,19 @@ async function runFusionOcclusionSmoke(ctx) {
     }
   };
   assertClear("expanded");
+  if (shortLandscape) {
+    assertShortMaterialControls(ctx, "素材 1 / 2 · 还缺 赤焰幼龙", false);
+    clickSmokeElementCenter(handCard(ctx.els, "gale-mage")?.querySelector(".card-name"), "fusion-occlusion: deselect hand material");
+    assertShortMaterialControls(ctx, "素材 0 / 2 · 还缺 赤焰幼龙、疾风术士", false);
+    clickSmokeElementCenter(handCard(ctx.els, "gale-mage")?.querySelector(".card-name"), "fusion-occlusion: restore hand material");
+  }
   clickSmokeElement(fieldCard(ctx.els, "player", "ember-drake"), "fusion-occlusion: restore field material");
   await waitForSmoke(
     () => ctx.state.pendingFusion?.selectedIndexes?.length === 1 &&
       ctx.state.pendingFusion?.selectedHandUids?.length === 1,
     "fusion-occlusion: field material restored"
   );
+  if (shortLandscape) assertShortMaterialControls(ctx, "素材 2 / 2 · 已齐备", true);
   clickSmokeElement(ctx.els.choiceConfirmBtn, "fusion-occlusion: confirm fusion summon");
   await waitForSmoke(
     () => ctx.state.player.field.some((card) => card?.id === "flare-gale-archon") &&
@@ -2700,7 +2723,7 @@ async function runShortLandscapeTargetPickerSmoke(ctx) {
   const smokeName = "short-landscape-target-picker-basic";
   setSmokeStatus("running", smokeName);
   await startSmokeDuel(ctx, "protagonistComebackChallenge");
-  const { choiceActions, choiceConfirmBtn, choiceCancelBtn, compactTargetText, graveTargets, cardModal, zoomClose } = ctx.els;
+  const { choiceActions, choiceConfirmBtn, choiceCancelBtn, compactChoiceText, graveTargets, cardModal, zoomClose } = ctx.els;
   const targetCard = (id) => graveTargetCard(ctx.els, id);
   const openRevive = async () => {
     clickSmokeElementCenter(handCard(ctx.els, "starwake-recall"), `${smokeName}: open the spell`);
@@ -2715,7 +2738,7 @@ async function runShortLandscapeTargetPickerSmoke(ctx) {
     () => choiceActions.classList.contains("single-target") && !choiceConfirmBtn.disabled,
     `${smokeName}: sole field target is ready`
   );
-  if (!compactTargetText.getClientRects().length || !compactTargetText.textContent.includes("星火信使")) {
+  if (!compactChoiceText.getClientRects().length || !compactChoiceText.textContent.includes("星火信使")) {
     throw new Error(`${smokeName}: compact confirmation did not name the locked field target`);
   }
   clickSmokeElementCenter(choiceCancelBtn, `${smokeName}: cancel the sole field target`);
@@ -2738,7 +2761,7 @@ async function runShortLandscapeTargetPickerSmoke(ctx) {
   clickSmokeElementCenter(zoomClose, `${smokeName}: return to the scrolled target list`);
   if (cardModal.classList.contains("show") || document.activeElement !== detail || graveTargets.scrollTop !== scrollTop ||
       !targetCard("spark-runner").classList.contains("target-selected") || choiceConfirmBtn.disabled ||
-      !compactTargetText.textContent.includes("星火信使")) {
+      !compactChoiceText.textContent.includes("星火信使")) {
     throw new Error(`${smokeName}: returning must preserve scroll, target, and focus`);
   }
   clickSmokeElementCenter(choiceCancelBtn, `${smokeName}: cancel the selected target`);
@@ -2789,7 +2812,7 @@ async function runMechanicsRegressionBasicSmoke(ctx) {
   setSmokeStatus("passed", "mechanics-regression-basic");
 }
 
-async function runTributeSummonDoubleSmoke(ctx) {
+async function runTributeSummonDoubleSmoke(ctx, { shortLandscape = false } = {}) {
   setSmokeStatus("running", "tribute-summon-double");
   await startSmokeDuel(ctx, "tributeSummonDouble");
   if (ctx.state.player.field[0]?.id !== "spark-runner" || ctx.state.player.field[1]?.id !== "lumen-gearlet") {
@@ -2804,6 +2827,19 @@ async function runTributeSummonDoubleSmoke(ctx) {
       !ctx.els.choiceConfirmBtn.disabled,
     "tribute-summon-double: both required tributes selected by default"
   );
+  if (shortLandscape) {
+    assertShortMaterialControls(ctx, "祭品 2 / 2 · 已齐备", true);
+    clickSmokeElementCenter(fieldCard(ctx.els, "player", "spark-runner"), "tribute-summon-double: remove an auto-selected tribute");
+    assertShortMaterialControls(ctx, "祭品 1 / 2 · 还差 1 只", false);
+    clickSmokeElementCenter(ctx.els.choiceCancelBtn, "tribute-summon-double: cancel before summoning");
+    if (ctx.state.pendingTribute || !handCard(ctx.els, "starfall-colossus") ||
+        ctx.state.player.field.filter(Boolean).length !== 2 || countGameEvents(ctx.state, "CARD_TRIBUTED")) {
+      throw new Error("tribute-summon-double: cancel must preserve both tributes and the hand card");
+    }
+    clickSmokeElementCenter(handCard(ctx.els, "starfall-colossus"), "tribute-summon-double: select the same monster again");
+    clickSmokeElementCenter(ctx.els.choiceConfirmBtn, "tribute-summon-double: resume tribute selection");
+    assertShortMaterialControls(ctx, "祭品 2 / 2 · 已齐备", true);
+  }
   clickSmokeElement(ctx.els.choiceConfirmBtn, "tribute-summon-double: confirm tribute summon");
   await waitForSmoke(
     () => ctx.state.player.field[0]?.id === "starfall-colossus" &&
@@ -2866,7 +2902,8 @@ async function runDivineSummonSmoke(ctx) {
   if (!resultLink) throw new Error("divine-summon: public log should expose divine monster detail link");
   clickSmokeElement(resultLink, "divine-summon: open divine monster detail from log");
   await assertCardDetailModal(ctx, divineCard, "divine-summon");
-  if (!ctx.els.cardModal.textContent.includes("召唤需求：3 只祭品") || !ctx.els.cardModal.textContent.includes("攻击：4000")) {
+  const detailText = ctx.els.zoomMeta.textContent;
+  if (!detailText.includes("召唤需求：3 只祭品") || !detailText.includes(`ATK ${divineCard.atk} / DEF ${divineCard.def}`)) {
     throw new Error("divine-summon: detail should include three-tribute requirement and full stats");
   }
   clickSmokeElement(ctx.els.zoomClose, "divine-summon: close divine detail");
@@ -3246,7 +3283,7 @@ async function runFusionMixedMaterialsSmoke(ctx) {
   setSmokeStatus("passed", "fusion-mixed-materials");
 }
 
-async function runFusionResultChoiceSmoke(ctx) {
+async function runFusionResultChoiceSmoke(ctx, { shortLandscape = false } = {}) {
   setSmokeStatus("running", "fusion-result-choice");
   await startSmokeDuel(ctx, "fusionResultChoice");
   const resultDefinition = cloneCardById("tempest-aegis-archon");
@@ -3277,7 +3314,12 @@ async function runFusionResultChoiceSmoke(ctx) {
   }
 
   const defensiveChoice = ctx.els.fusionResultChoices.querySelector('[data-card-id="tempest-aegis-archon"]');
-  clickSmokeElement(defensiveChoice, "fusion-result-choice: choose defensive result");
+  if (shortLandscape) {
+    assertShortMaterialControls(ctx, "选择融合结果", false);
+    clickSmokeElementCenter(defensiveChoice, "fusion-result-choice: scroll to and choose the defensive result");
+  } else {
+    clickSmokeElement(defensiveChoice, "fusion-result-choice: choose defensive result");
+  }
   await waitForSmoke(
     () => ctx.state.pendingFusion?.resultId === "tempest-aegis-archon" &&
       ctx.els.fusionResultChoices?.querySelector('[data-card-id="tempest-aegis-archon"]')?.classList.contains("selected") &&
@@ -3288,6 +3330,7 @@ async function runFusionResultChoiceSmoke(ctx) {
     6000
   );
   assertPendingSelection(ctx, "fusion", "fusion-result-choice: material selection");
+  if (shortLandscape) assertShortMaterialControls(ctx, "素材 2 / 2 · 已齐备", true);
   if (!ctx.els.fusionPreviewName?.textContent.includes(resultDefinition.name) ||
       !ctx.els.fusionPreviewStats?.textContent.includes("ATK 2000") ||
       !ctx.els.fusionPreviewStats?.textContent.includes("DEF 2600")) {
@@ -3298,7 +3341,8 @@ async function runFusionResultChoiceSmoke(ctx) {
       ctx.els.choiceConfirmBtn.disabled) {
     throw new Error("fusion-result-choice: selected result should expose its locked material combination");
   }
-  clickSmokeElement(ctx.els.fusionPreviewDetail, "fusion-result-choice: open selected result detail");
+  const clickResultDetail = shortLandscape ? clickSmokeElementCenter : clickSmokeElement;
+  clickResultDetail(ctx.els.fusionPreviewDetail, "fusion-result-choice: open selected result detail");
   await assertCardDetailModal(ctx, resultDefinition, "fusion-result-choice-preview");
   clickSmokeElement(ctx.els.zoomClose, "fusion-result-choice: close selected result detail");
   await waitForSmoke(() => !ctx.els.cardModal.classList.contains("show"), "fusion-result-choice: preview detail closes");
@@ -11335,6 +11379,7 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     "tribute-summon-basic": runTributeSummonBasicSmoke,
     "tribute-readability-basic": runTributeReadabilityBasicSmoke,
     "tribute-summon-double": runTributeSummonDoubleSmoke,
+    "short-landscape-tribute-basic": (ctx) => runTributeSummonDoubleSmoke(ctx, { shortLandscape: true }),
     "divine-summon": runDivineSummonSmoke,
     "trio-tribute-summon": runTrioTributeSummonSmoke,
     "divine-guard": runDivineGuardSmoke,
@@ -11350,8 +11395,10 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     "fusion-occlusion-tablet": runFusionOcclusionSmoke,
     "fusion-occlusion-landscape": runFusionOcclusionSmoke,
     "fusion-occlusion-mobile": runFusionOcclusionSmoke,
+    "short-landscape-fusion-materials-basic": (ctx) => runFusionOcclusionSmoke(ctx, { shortLandscape: true }),
     "fusion-mixed-materials": runFusionMixedMaterialsSmoke,
     "fusion-result-choice": runFusionResultChoiceSmoke,
+    "short-landscape-fusion-result-basic": (ctx) => runFusionResultChoiceSmoke(ctx, { shortLandscape: true }),
     "split-token": runSplitTokenSmoke,
     "token-split-basic": runTokenSplitBasicSmoke,
     "token-readability-basic": runTokenReadabilityBasicSmoke,
