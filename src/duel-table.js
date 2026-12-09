@@ -219,7 +219,7 @@ export function createDuelTableController(documentRef = document) {
   }
 
   function startTimelineDrag(event) {
-    if (!timeline || event.button !== 0 || event.target.closest("button, a, input, select")) return;
+    if (!timeline || event.pointerType === "touch" || event.button !== 0 || event.target.closest("button, a, input, select")) return;
     if (timeline.scrollHeight <= timeline.clientHeight && timeline.scrollWidth <= timeline.clientWidth) return;
     timelineDrag = {
       pointerId: event.pointerId,
@@ -437,7 +437,9 @@ export function createDuelTableController(documentRef = document) {
   detailToggle?.addEventListener("click", () => toggleDrawer("detail"));
   timelineToggle?.addEventListener("click", () => toggleDrawer("timeline"));
   detailClose?.addEventListener("click", () => setDrawer("detail", false));
-  timelineClose?.addEventListener("click", () => setDrawer("timeline", false));
+  timelineClose?.addEventListener("click", () => {
+    if (setDrawer("timeline", false)) timelineToggle?.focus({ preventScroll: true });
+  });
   const timelineFilterHandler = (event) => setTimelineFilter(event.currentTarget.dataset.timelineFilter);
   for (const button of timelineFilters) button.addEventListener("click", timelineFilterHandler);
   const timelineZoomOutHandler = () => changeTimelineScale(-1);
@@ -462,7 +464,7 @@ export function createDuelTableController(documentRef = document) {
   });
 
   documentRef.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
+    if (event.key !== "Escape" || event.defaultPrevented) return;
     if (utilityMenu && !utilityMenu.hidden) {
       setUtilityMenu(false);
       utilityToggle?.focus();

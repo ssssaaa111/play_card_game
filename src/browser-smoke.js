@@ -9044,10 +9044,17 @@ async function runChainResolutionReviewSmoke(ctx) {
   clickSmokeElement(ctx.els.chainYes, "chain-resolution-review: activate chain three");
 
   await waitForSmoke(
-    () => !ctx.els.chainHistoryToggle?.hidden && countGameEvents(ctx.state, "CHAIN_RESOLVED") === 1,
-    `chain-resolution-review: completed chain becomes reviewable. ${smokeDebug(ctx)}`,
+    () => !ctx.els.chainHistoryToggle?.hidden && countGameEvents(ctx.state, "CHAIN_RESOLVED") === 1 &&
+      countGameEvents(ctx.state, "ATTACK_CANCELED") === 1,
+    () => `chain-resolution-review: completed chain becomes reviewable. ${smokeDebug(ctx)}`,
     20000
   );
+  const drawer = document.querySelector("#timelineDrawer");
+  const drawerToggle = document.querySelector("#timelineDrawerToggle");
+  const docked = drawer.classList.contains("is-docked");
+  if (!docked) clickSmokeElementCenter(drawerToggle, "chain-resolution-review: open battle records");
+  await waitForSmoke(() => drawer.getAttribute("aria-hidden") === "false" && Number(getComputedStyle(drawer).opacity) > 0.99,
+    "chain-resolution-review: records are visible");
   clickSmokeElementCenter(ctx.els.chainHistoryToggle, "chain-resolution-review: expand history");
   await waitForSmoke(
     () => !ctx.els.chainHistoryList.hidden &&
@@ -9064,11 +9071,51 @@ async function runChainResolutionReviewSmoke(ctx) {
     throw new Error(`chain-resolution-review: result history is incomplete: ${historyText}`);
   }
 
-  const cardLink = ctx.els.chainHistoryList.querySelector('.chain-history-card[data-card-id="chain-nullifier"]');
+  const portrait = window.matchMedia("(max-width: 720px) and (orientation: portrait)").matches;
+  if (portrait) {
+    const timeline = ctx.els.timeline.getBoundingClientRect();
+    const history = ctx.els.chainHistoryList.getBoundingClientRect();
+    const fontSize = () => getComputedStyle(ctx.els.timeline.querySelector(".timeline-text")).fontSize;
+    if (timeline.height < Math.min(150, Math.floor(window.innerHeight / 4)) ||
+        history.bottom > timeline.top || timeline.bottom > window.innerHeight || fontSize() !== "14px") {
+      throw new Error(`chain-resolution-review: portrait log or history is cramped (${history.height} / ${timeline.height}, font ${fontSize()})`);
+    }
+    clickSmokeElementCenter(drawer.querySelector('[data-timeline-filter="battle"]'), "chain-resolution-review: filter battle entries");
+    clickSmokeElementCenter(document.querySelector("#timelineZoomIn"), "chain-resolution-review: enlarge the log text");
+    if (drawer.dataset.timelineView !== "battle" || fontSize() !== "16px") {
+      throw new Error("chain-resolution-review: portrait filter and text controls should stay usable with history open");
+    }
+  }
+
+  const cardSelector = '[data-chain-index="2"] .chain-history-card[data-card-id="chain-nullifier"]';
+  const cardLink = ctx.els.chainHistoryList.querySelector(cardSelector);
   clickSmokeElementCenter(cardLink, "chain-resolution-review: inspect public history card");
   await assertCardDetailModal(ctx, nullifierDefinition, "chain-resolution-review");
-  clickSmokeElement(ctx.els.zoomClose, "chain-resolution-review: close history detail");
+  if (document.activeElement !== ctx.els.zoomClose || ctx.els.zoomClose.textContent !== "返回记录") {
+    throw new Error("chain-resolution-review: detail should focus the return to records button");
+  }
+  ctx.els.zoomClose.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await waitForSmoke(() => !ctx.els.cardModal.classList.contains("show"), "chain-resolution-review: detail closes");
+  if (document.activeElement !== ctx.els.chainHistoryList.querySelector(cardSelector) ||
+      !drawer.classList.contains("is-open") || ctx.els.chainHistoryList.hidden) {
+    throw new Error("chain-resolution-review: Escape should return to the same link inside the open history");
+  }
+
+  if (portrait) {
+    const logLink = ctx.els.timeline.querySelector('[data-timeline-group="battle"] .timeline-card-link[data-card-id="chain-nullifier"]');
+    clickSmokeElementCenter(logLink, "chain-resolution-review: open a public card from the filtered log");
+    await assertCardDetailModal(ctx, nullifierDefinition, "chain-resolution-review: filtered log card");
+    const scrollTop = ctx.els.timeline.scrollTop;
+    clickSmokeElementCenter(ctx.els.zoomClose, "chain-resolution-review: return from the filtered log card");
+    if (!document.activeElement.matches(".timeline-card-link") || Math.abs(ctx.els.timeline.scrollTop - scrollTop) > 1 ||
+        drawer.dataset.timelineView !== "battle" || ctx.els.chainHistoryList.hidden) {
+      throw new Error("chain-resolution-review: returning to the log should keep the link, scroll and filter");
+    }
+    clickSmokeElementCenter(drawer.querySelector(".drawer-close"), "chain-resolution-review: close battle records");
+    if (drawer.getAttribute("aria-hidden") !== "true" || document.activeElement !== drawerToggle) {
+      throw new Error("chain-resolution-review: closing the drawer should return focus to Records");
+    }
+  }
   if (!ctx.state.started || ctx.state.gameOver) {
     throw new Error(`chain-resolution-review: reviewing history should not interrupt the duel. ${smokeDebug(ctx)}`);
   }
@@ -11603,6 +11650,7 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     "response-window-resume-basic": runResponseWindowResumeBasicSmoke,
     "triple-counter-chain": runTripleCounterChainSmoke,
     "chain-resolution-review": runChainResolutionReviewSmoke,
+    "portrait-chain-resolution-review": runChainResolutionReviewSmoke,
     "turn-handoff-basic": runTurnHandoffBasicSmoke,
     "phase-progression-basic": runPhaseProgressionBasicSmoke,
     "phase-window-ownership-basic": runPhaseWindowOwnershipBasicSmoke,

@@ -161,7 +161,7 @@ import {
   getLegalFusionActionsFromUiState,
   projectBattleFromUiState
 } from './engine-adapter.js';
-import { renderChainHistoryPanel, renderTimelinePanel } from './timeline-renderer.js';
+import { renderChainHistoryPanel, renderTimelinePanel } from './timeline-renderer.js?v=20261210-portrait-record-1';
 import {
   createPhaseStageController,
   phaseStageCue,
@@ -356,7 +356,7 @@ let deckBrowserPointerStartX = null;
 let handDisplayOrder = [];
 let handOrderMode = "draw";
 let chainHistoryExpanded = false;
-let targetDetailReturn = null;
+let cardDetailReturn = null;
 const directActivationTracker = createDirectActivationTracker();
 const shortLandscapeViewport = window.matchMedia("(orientation: landscape) and (max-height: 520px) and (max-width: 1040px)");
 const combatHudDamageStage = createCombatHudDamageStage();
@@ -5668,7 +5668,7 @@ function showDetail(card) {
   renderFocusedCardInspector();
 }
 
-function openCardDetail(cardOrId, options) {
+function openCardDetail(cardOrId, { returnToTarget = null, returnToRecord = null } = {}) {
   const view = cardInspectorViewModel(cardOrId, { effectMarkers: focusedCardEffectMarkers(cardOrId) });
   const card = view?.card;
   if (!card) {
@@ -5676,16 +5676,19 @@ function openCardDetail(cardOrId, options) {
     return;
   }
   state.focusedCard = card;
-  const returnToTarget = options?.returnToTarget || null;
-  targetDetailReturn = returnToTarget;
-  els.cardModal.dataset.returnTo = returnToTarget ? "target" : "";
-  els.zoomClose.textContent = returnToTarget ? "返回目标" : "×";
-  els.zoomClose.setAttribute("aria-label", returnToTarget ? "返回目标选择" : "关闭卡牌详情");
-  renderCardDetailModal(document, els, view, { asset: monsterAsset(card) });
+  cardDetailReturn = returnToRecord;
   if (returnToTarget) {
+    const { pending, root, key } = returnToTarget;
+    cardDetailReturn = () => state.pendingTarget === pending && !root.hidden
+      ? [...root.querySelectorAll("[data-target-key]")].find((button) => button.dataset.targetKey === key)
+      : null;
     directActivationTracker.reset();
-    els.zoomClose.focus({ preventScroll: true });
   }
+  els.cardModal.dataset.returnTo = returnToTarget ? "target" : returnToRecord ? "record" : "";
+  els.zoomClose.textContent = returnToTarget ? "返回目标" : returnToRecord ? "返回记录" : "×";
+  els.zoomClose.setAttribute("aria-label", returnToTarget ? "返回目标选择" : returnToRecord ? "返回战斗记录" : "关闭卡牌详情");
+  renderCardDetailModal(document, els, view, { asset: monsterAsset(card) });
+  if (cardDetailReturn) els.zoomClose.focus({ preventScroll: true });
   clearPlayerIdleTimers();
 }
 
@@ -5698,13 +5701,11 @@ function openFocusedCardDetail() {
 }
 
 function closeCardDetail() {
-  const returnTo = targetDetailReturn;
-  targetDetailReturn = null;
+  const returnFocus = cardDetailReturn;
+  cardDetailReturn = null;
   hideCardDetailModal(els);
-  if (returnTo && state.pendingTarget === returnTo.pending && !returnTo.root.hidden) {
-    Array.from(returnTo.root.querySelectorAll("[data-target-key]"))
-      .find((button) => button.dataset.targetKey === returnTo.key)?.focus({ preventScroll: true });
-  }
+  const origin = returnFocus?.();
+  if (origin && !origin.closest('[aria-hidden="true"]')) origin.focus({ preventScroll: true });
   resetPlayerIdleCountdown();
 }
 

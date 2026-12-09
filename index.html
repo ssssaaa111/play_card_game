@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>星魂决斗 - 卡牌对战原型</title>
   <link rel="stylesheet" href="styles.css?v=20261209-hand-touch-1" />
-  <link rel="stylesheet" href="duel-table.css?v=20261209-short-response-1" />
+  <link rel="stylesheet" href="duel-table.css?v=20261210-portrait-record-1" />
   <link rel="stylesheet" href="target-selection.css?v=20261209-short-materials-1" />
   <link rel="stylesheet" href="ai-action.css?v=20261014-ai-action-flow-1" />
   <link rel="stylesheet" href="ui-polish.css?v=20261010-choice-flow-1" />
@@ -230,20 +230,20 @@
             </div>
           </div>
           <div class="timeline-toolbar">
-            <div class="timeline-filters" aria-label="筛选战斗记录">
+            <div class="timeline-filters" role="group" aria-label="筛选战斗记录">
               <button type="button" data-timeline-filter="all" aria-pressed="true">全部</button>
               <button type="button" data-timeline-filter="battle" aria-pressed="false">战斗</button>
               <button type="button" data-timeline-filter="cards" aria-pressed="false">卡牌</button>
               <button type="button" data-timeline-filter="system" aria-pressed="false">系统</button>
             </div>
-            <div class="timeline-view-controls" aria-label="调整时间线显示">
+            <div class="timeline-view-controls" role="group" aria-label="调整时间线显示">
               <span>日志缩放</span>
               <button id="timelineZoomOut" type="button" aria-label="缩小时间线文字">A−</button>
               <output id="timelineZoomValue" for="timelineZoomOut timelineZoomIn" aria-live="polite">100%</output>
               <button id="timelineZoomIn" type="button" aria-label="放大时间线文字">A＋</button>
             </div>
           </div>
-          <button class="chain-history-toggle" id="chainHistoryToggle" type="button" aria-expanded="false" hidden>
+          <button class="chain-history-toggle" id="chainHistoryToggle" type="button" aria-expanded="false" aria-controls="chainHistoryList" hidden>
             <span class="chain-history-toggle-copy">
               <strong>连锁复盘</strong>
               <small>查看发动顺序与逆序结算</small>
@@ -649,7 +649,7 @@
   </div>
   <div id="attackResponseNotice" role="status" hidden></div>
 
-  <script type="module" src="src/duel-table.js?v=20260901-field-clearance-1"></script>
-  <script type="module" src="src/app.js?v=20261209-short-response-1"></script>
+  <script type="module" src="src/duel-table.js?v=20261210-portrait-record-1"></script>
+  <script type="module" src="src/app.js?v=20261210-portrait-record-1"></script>
 </body>
 </html>

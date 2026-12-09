@@ -698,7 +698,7 @@ test("app uses extracted log audit module", () => {
   const timelineRenderer = readProjectFile("src/timeline-renderer.js");
   const css = readProjectFile("styles.css");
 
-  assert.match(app, /from '\.\/timeline-renderer\.js'/);
+  assert.match(app, /from '\.\/timeline-renderer\.js(?:\?v=[^'\s]+)?'/);
   assert.match(timelineRenderer, /from "\.\/log-audit\.js"/);
   assert.match(app, /timelineAudit: document\.querySelector\("#timelineAudit"\)/);
   assert.match(timelineRenderer, /auditLogEntries\(timeline\)/);
