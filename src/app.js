@@ -35,7 +35,7 @@ import { createTestSnapshot, scheduleBrowserSmoke } from './browser-smoke.js';
 import { getCardEffectDefinition } from './game-engine.js';
 import { cardDefinitionById, cardInspectorViewModel } from './card-detail.js';
 import { bindCardInspector, renderCardInspector } from './card-inspector-renderer.js';
-import { buildDuelControlsView, renderDuelControls } from './control-renderer.js';
+import { buildDuelControlsView, renderDuelControls } from './control-renderer.js?v=20261210-turn-handoff-1';
 import { createDirectActivationTracker } from './direct-activation.js';
 import {
   hideCardDetailModal,
@@ -248,8 +248,8 @@ import {
   fusionSummonFailureMessage,
   splitTokenFailureMessage,
   tributeSummonFailureMessage,
-  turnLabel
-} from './view-model.js';
+  turnStatusView
+} from './view-model.js?v=20261210-turn-handoff-1';
 import {
   STARTING_LP,
   MONSTER_ZONE_SIZE,
@@ -1397,6 +1397,10 @@ function opponentDuelist() {
 
 function canPlayerAct() {
   return !pendingAiReveal && !aiHistoryOpen && canLocalSeatActState(state);
+}
+
+function canUseLocalTurnButtons() {
+  return !state.pendingTrapChoice && canPlayerAct() && canUseLocalTurnControls(state);
 }
 
 function canUseHandSpells() {
@@ -4675,7 +4679,7 @@ function enterPlayerBattlePhase(reason = "战斗时点", { preserveSelection = f
 }
 
 function skipPlayerAttack() {
-  if (!canUseLocalTurnControls(state)) {
+  if (!canUseLocalTurnButtons()) {
     cue("现在还不能跳过攻击。");
     return;
   }
@@ -4708,8 +4712,8 @@ function skipPlayerAttack() {
 
 function manualEndPlayerTurn() {
   if (pendingAiReveal || aiHistoryOpen) return;
-  if (!canUseLocalTurnControls(state)) {
-    cue("抽卡完成后才能主动结束回合。");
+  if (!canUseLocalTurnButtons()) {
+    cue(els.endTurnBtn.title);
     return;
   }
   if (state.pendingTarget) {
@@ -4838,9 +4842,10 @@ function beginTurn(owner) {
   }
   playVoice(owner, "turn", owner === "player" ? "轮到你了。抽卡。" : "对手回合。");
   if (owner === "player") {
-    window.setTimeout(() => {
-      if (!state.paused) autoPlayerDraw();
-    }, 700);
+    const runId = duelRunId;
+    sleep(700).then(() => {
+      if (runId === duelRunId) autoPlayerDraw();
+    });
   }
   return true;
 }
@@ -4988,7 +4993,7 @@ function scheduleOpeningDraw(delay = 700) {
     window.setTimeout(autoPlayerDraw, delay);
   } else {
     state.pendingOpeningDraw = true;
-    els.timerText.textContent = "点击任意位置开始决斗";
+    render();
   }
 }
 
@@ -6045,9 +6050,17 @@ function render(animationKey = "") {
   syncTrioBossPhaseFeedback();
   setMusicMode(musicMode);
   document.body.dataset.musicMode = musicMode;
+  const canUseTurnControls = canUseLocalTurnButtons();
+  const canAct = canPlayerAct();
+  const turnStatus = turnStatusView(state, {
+    canEndTurn: canUseTurnControls && !state.pendingTarget && !state.pendingFusion && !state.pendingTribute,
+    hasAction: actions.hasAny,
+    viewingOpponentAction: Boolean(pendingAiReveal || aiHistoryOpen)
+  });
   const currentPhaseLabel = phaseLabel(state);
   els.phaseText.textContent = currentPhaseLabel;
-  els.turnText.textContent = turnLabel(state);
+  if (els.turnText.textContent !== turnStatus.text) els.turnText.textContent = turnStatus.text;
+  els.turnText.dataset.kind = turnStatus.kind || "status";
   if (els.versusPhase) els.versusPhase.textContent = currentPhaseLabel;
   if (els.versusTurn) {
     els.versusTurn.textContent = !state.started
@@ -6068,6 +6081,7 @@ function render(animationKey = "") {
   const duelHint = duelHintView({
     started: state.started,
     paused: state.paused,
+    statusHint: turnStatus.hint,
     pendingPrompt: state.pendingTarget
       ? targetSelectionDisplay.singleTarget
         ? `${state.pendingTarget.cardName} · 目标已锁定：${targetSelectionDisplay.selectedName}`
@@ -6088,8 +6102,6 @@ function render(animationKey = "") {
   els.duelHint.dataset.kind = duelHint.kind;
   els.duelHint.title = duelHint.title;
   const setupModalOpen = els.modal?.classList.contains("show") && !state.started && !state.gameOver;
-  const canUseTurnControls = canUseLocalTurnControls(state);
-  const canAct = canPlayerAct();
   document.body.dataset.duelPhase = !state.started
     ? "setup"
     : state.gameOver
@@ -6162,6 +6174,7 @@ function render(animationKey = "") {
     setupModalOpen,
     actions,
     canUseTurnControls,
+    turnStatus: turnStatus.text,
     canAct,
     pendingTarget: state.pendingTarget,
     pendingFusion: state.pendingFusion,

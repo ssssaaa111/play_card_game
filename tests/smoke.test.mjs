@@ -406,10 +406,11 @@ test("app exposes manual turn control buttons", () => {
   assert.match(app, /els\.handCancelBtn\.addEventListener\("click", cancelSelectedHandAction\)/);
   assert.match(app, /els\.choiceConfirmBtn\.addEventListener\("click"/);
   assert.match(app, /els\.choiceCancelBtn\.addEventListener\("click", cancelSelectedHandAction\)/);
-  assert.match(app, /from '\.\/control-renderer\.js'/);
+  assert.match(app, /from '\.\/control-renderer\.js(?:\?v=[^'\s]+)?'/);
   assert.match(app, /renderDuelControls\(els, buildDuelControlsView\(\{/);
-  assert.match(controls, /disabled: !canUseTurnControls \|\| selectionBlocksTurn \|\| !actions\.attack/);
-  assert.match(controls, /disabled: !canUseTurnControls \|\| selectionBlocksTurn/);
+  assert.match(controls, /const turnControlsDisabled = !canUseTurnControls \|\| hasPendingSelection/);
+  assert.match(controls, /disabled: turnControlsDisabled \|\| !actions\.attack/);
+  assert.match(controls, /disabled: turnControlsDisabled,/);
   assert.match(app, /els\.skipAttackBtn\.addEventListener\("click", skipPlayerAttack\)/);
   assert.match(app, /els\.endTurnBtn\.addEventListener\("click", manualEndPlayerTurn\)/);
 });
@@ -1320,7 +1321,7 @@ test("app delegates scenario setup to extracted state builder", () => {
 test("app uses extracted view model text", () => {
   const app = readProjectFile("src/app.js");
 
-  assert.match(app, /from '\.\/view-model\.js'/);
+  assert.match(app, /from '\.\/view-model\.js(?:\?v=[^'\s]+)?'/);
   assert.match(app, /duelHintView\(\{/);
   assert.match(app, /describeHandAction\(card, \{/);
 });

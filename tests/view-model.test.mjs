@@ -16,7 +16,7 @@ import {
   fusionSummonFailureMessage,
   splitTokenFailureMessage,
   tributeSummonFailureMessage,
-  turnLabel
+  turnStatusView
 } from "../src/view-model.js";
 
 test("builds phase and turn labels from state", () => {
@@ -28,10 +28,26 @@ test("builds phase and turn labels from state", () => {
   assert.equal(phaseLabel({ started: true, phase: "main" }), "主要阶段");
   assert.equal(phaseLabel({ started: true, phase: "battle" }), "战斗阶段");
 
-  assert.equal(turnLabel({ started: false }), "点击开始");
-  assert.equal(turnLabel({ started: true, paused: true }), "暂停中");
-  assert.equal(turnLabel({ started: true, actionWindow: "targetSelect" }), "选择效果目标");
-  assert.equal(turnLabel({ started: true, turn: "ai" }), "AI 正在行动");
+  assert.equal(turnStatusView({ started: false }).text, "点击开始");
+  assert.equal(turnStatusView({ started: true, paused: true }).text, "暂停中");
+  assert.equal(turnStatusView({ started: true, actionWindow: "targetSelect" }).text, "选择效果目标");
+  assert.equal(turnStatusView({ started: true, turn: "ai" }).text, "AI 正在行动");
+});
+
+test("turn status distinguishes draw, settlement, available actions, and automatic handoff", () => {
+  const active = { started: true, turn: "player", phase: "main" };
+  assert.equal(turnStatusView({ ...active, turn: "ai", phase: "draw" }).text, "对手正在抽卡");
+  assert.equal(turnStatusView({ ...active, phase: "draw" }).text, "抽卡后可行动");
+  assert.equal(turnStatusView({ ...active, phase: "draw", pendingOpeningDraw: true }).text, "点击任意位置抽卡");
+  assert.equal(turnStatusView({ ...active, actionWindow: "resolution" }).text, "等待效果结算");
+  assert.equal(turnStatusView({ ...active, turn: "ai", pendingTrapChoice: {} }).text, "可响应陷阱");
+  assert.equal(turnStatusView(active, { canEndTurn: true, hasAction: true }).text, "你的回合 · 可行动");
+  assert.equal(turnStatusView(active, { canEndTurn: true }).text, "可结束回合");
+  const autoEnd = turnStatusView({ ...active, actionWindow: "autoEnd", autoEnding: true }, { canEndTurn: true });
+  assert.equal(autoEnd.text, "即将自动结束");
+  assert.deepEqual(duelHintView({ ...active, scenarioId: "target", scenarioGoal: "选择目标", statusHint: autoEnd.hint }), {
+    text: "本回合即将自动结束", kind: "status", title: ""
+  });
 });
 
 test("builds contextual duel hints", () => {

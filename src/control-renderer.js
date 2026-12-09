@@ -9,6 +9,7 @@ export function buildDuelControlsView({
   setupModalOpen = false,
   actions = {},
   canUseTurnControls = false,
+  turnStatus = "",
   canAct = false,
   pendingTarget = null,
   pendingFusion = null,
@@ -47,7 +48,7 @@ export function buildDuelControlsView({
   const hasFusion = pending(pendingFusion);
   const hasTribute = pending(pendingTribute);
   const hasPendingSelection = hasTarget || hasFusion || hasTribute;
-  const selectionBlocksTurn = hasPendingSelection;
+  const turnControlsDisabled = !canUseTurnControls || hasPendingSelection;
   const currentConfirmLabel = hasTarget
     ? targetSelectionStatus?.confirmLabel || "确认发动"
     : confirmLabel;
@@ -103,13 +104,14 @@ export function buildDuelControlsView({
       text: paused ? "继续" : "暂停"
     },
     skipAttack: {
-      disabled: !canUseTurnControls || selectionBlocksTurn || !actions.attack,
-      title: "放弃本回合剩余攻击机会"
+      disabled: turnControlsDisabled || !actions.attack,
+      title: turnControlsDisabled ? turnStatus || "放弃本回合剩余攻击机会"
+        : actions.attack ? "放弃本回合剩余攻击机会" : "没有可跳过的攻击"
     },
     endTurn: {
-      disabled: !canUseTurnControls || selectionBlocksTurn,
+      disabled: turnControlsDisabled,
       text: "结束回合",
-      title: "结束你的回合"
+      title: turnControlsDisabled ? turnStatus || "结束你的回合" : "结束你的回合"
     },
     sound: {
       text: soundOn ? "音效 开" : "音效 关",

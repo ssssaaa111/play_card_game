@@ -9126,14 +9126,24 @@ async function runTurnHandoffBasicSmoke(ctx) {
   const smokeName = "turn-handoff-basic";
   setSmokeStatus("running", smokeName);
   await startSmokeDuel(ctx, "direct");
+  const { turnText, endTurnBtn, skipAttackBtn, aiHistoryToggle, aiHistoryClose, aiRevealContinue } = ctx.els;
+  const reveal = ctx.showAiRevealForSmoke({ actor: "ai", public: true, cardId: "chain-nullifier", revealKind: "trap", type: "trap" });
+  clickSmokeElement(aiRevealContinue, `${smokeName}: make a completed announcement available in history`);
+  await reveal;
   ctx.state.ai.hand = [];
   ctx.state.ai.deck = [];
   ctx.state.ai.field = ctx.state.ai.field.map(() => null);
   ctx.state.ai.traps = ctx.state.ai.traps.map(() => null);
   ctx.render?.();
+  if (turnText.textContent !== "你的回合 · 可行动" || endTurnBtn.disabled) {
+    throw new Error(`${smokeName}: the opening action window should be ready`);
+  }
 
   const eventStart = (ctx.state.gameEvents || []).length;
   await finishPlayerTurn(ctx);
+  if (turnText.textContent !== "对手正在抽卡" || !endTurnBtn.disabled || !skipAttackBtn.disabled) {
+    throw new Error(`${smokeName}: the opponent draw should lock local turn controls and explain the wait`);
+  }
   await waitForSmoke(
     () => {
       const events = (ctx.state.gameEvents || []).slice(eventStart);
@@ -9158,6 +9168,21 @@ async function runTurnHandoffBasicSmoke(ctx) {
   ];
   if (expected.some((entry, index) => sequence[index] !== entry)) {
     throw new Error(`${smokeName}: invalid turn handoff sequence ${sequence.join(" -> ")}. ${smokeDebug(ctx)}`);
+  }
+  if (turnText.textContent !== "抽卡后可行动" || !endTurnBtn.disabled || endTurnBtn.title !== turnText.textContent) {
+    throw new Error(`${smokeName}: the local draw should say when End Turn becomes available`);
+  }
+  const drawCount = countGameEvents(ctx.state, "CARDS_DRAWN");
+  clickSmokeElement(aiHistoryToggle, `${smokeName}: review the opponent during local draw`);
+  await new Promise((resolve) => window.setTimeout(resolve, 900));
+  if (ctx.state.phase !== "draw" || countGameEvents(ctx.state, "CARDS_DRAWN") !== drawCount) {
+    throw new Error(`${smokeName}: opening history should hold the incoming draw`);
+  }
+  clickSmokeElement(aiHistoryClose, `${smokeName}: leave history and resume the same turn`);
+  await waitForSmoke(() => ctx.state.phase === "main" && turnText.textContent === "你的回合 · 可行动" && !endTurnBtn.disabled,
+    `${smokeName}: drawing finishes and controls unlock without an extra click`);
+  if (countGameEvents(ctx.state, "CARDS_DRAWN") !== drawCount + 1) {
+    throw new Error(`${smokeName}: returning from history should draw exactly once`);
   }
   setSmokeStatus("passed", smokeName);
 }
@@ -11704,6 +11729,7 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     "chain-resolution-review": runChainResolutionReviewSmoke,
     "portrait-chain-resolution-review": runChainResolutionReviewSmoke,
     "turn-handoff-basic": runTurnHandoffBasicSmoke,
+    "short-landscape-turn-handoff-basic": runTurnHandoffBasicSmoke,
     "phase-progression-basic": runPhaseProgressionBasicSmoke,
     "phase-window-ownership-basic": runPhaseWindowOwnershipBasicSmoke,
     "mode-auto-end": runModeAutoEndSmoke,

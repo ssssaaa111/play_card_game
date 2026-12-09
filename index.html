@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>星魂决斗 - 卡牌对战原型</title>
   <link rel="stylesheet" href="styles.css?v=20261209-hand-touch-1" />
-  <link rel="stylesheet" href="duel-table.css?v=20261210-portrait-record-1" />
+  <link rel="stylesheet" href="duel-table.css?v=20261210-turn-handoff-1" />
   <link rel="stylesheet" href="target-selection.css?v=20261209-short-materials-1" />
   <link rel="stylesheet" href="ai-action.css?v=20261210-playback-fit-1" />
   <link rel="stylesheet" href="ui-polish.css?v=20261210-playback-fit-1" />
@@ -23,7 +23,7 @@
       </div>
       <div class="phase">
         <strong id="phaseText">准备决斗</strong>
-        <span id="turnText">你的回合</span>
+        <span id="turnText" role="status">点击开始</span>
         <span id="timerText"></span>
         <div class="phase-rail" id="phaseRail" aria-label="回合阶段">
           <span class="phase-step" data-phase-step="draw"><i>1</i><em>抽卡</em></span>
@@ -650,6 +650,6 @@
   <div id="attackResponseNotice" role="status" hidden></div>
 
   <script type="module" src="src/duel-table.js?v=20261210-portrait-record-1"></script>
-  <script type="module" src="src/app.js?v=20261210-playback-fit-1"></script>
+  <script type="module" src="src/app.js?v=20261210-turn-handoff-1"></script>
 </body>
 </html>

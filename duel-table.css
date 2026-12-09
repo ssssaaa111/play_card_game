@@ -79,6 +79,16 @@ body {
   font-size: 16px;
 }
 
+.phase #turnText[data-kind="action"] {
+  color: #b6f7e8;
+  font-weight: 800;
+}
+
+.phase #turnText[data-kind="end"] {
+  color: #ffe0a3;
+  font-weight: 800;
+}
+
 .phase-rail {
   position: relative;
   width: 100%;
