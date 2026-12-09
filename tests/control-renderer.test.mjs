@@ -61,6 +61,7 @@ test("open battle window enables manual turn controls without a pending selectio
   assert.deepEqual(view.fieldAction, {
     hidden: false,
     name: "赤焰幼龙",
+    confirmation: false,
     status: "可攻击 · 选择目标",
     attack: {
       disabled: false,
@@ -100,6 +101,7 @@ test("mode button is disabled after the selected monster already changed positio
   assert.deepEqual(view.fieldAction, {
     hidden: false,
     name: "铁壁守卫",
+    confirmation: false,
     status: "守备表示怪兽不能攻击。",
     attack: {
       disabled: true,

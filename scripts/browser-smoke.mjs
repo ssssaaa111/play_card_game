@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { removeBrowserProfileDir } from "./browser-smoke-cleanup.mjs";
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:5177";
+const DEFAULT_SMOKE_VIEWPORT = { width: 1280, height: 820 };
 const DEFAULT_VIRTUAL_TIME_BUDGET_MS = 60000;
 const SMOKE_VIRTUAL_BUDGETS = {
   "trio-gauntlet-demo": 240000,
@@ -39,6 +40,8 @@ const SMOKE_VIEWPORTS = {
   "short-landscape-tribute-basic": { width: 590, height: 394 },
   "short-landscape-fusion-materials-basic": { width: 590, height: 394 },
   "short-landscape-fusion-result-basic": { width: 590, height: 394 },
+  "short-landscape-attack-preview-basic": { width: 590, height: 394 },
+  "short-landscape-direct-attack-basic": { width: 590, height: 394 },
   "fusion-occlusion-desktop": { width: 1280, height: 720 },
   "fusion-occlusion-tablet": { width: 768, height: 1024 },
   "fusion-occlusion-landscape": { width: 1024, height: 600 },
@@ -64,6 +67,8 @@ const DEFAULT_SMOKES = [
   "short-landscape-tribute-basic",
   "short-landscape-fusion-materials-basic",
   "short-landscape-fusion-result-basic",
+  "short-landscape-attack-preview-basic",
+  "short-landscape-direct-attack-basic",
   "ai-fusion-planning-basic",
   "fusion-occlusion-desktop",
   "fusion-occlusion-tablet",
@@ -240,7 +245,7 @@ async function runSmoke({ smoke, baseUrl, timeoutMs, browserBin, seed = "" }) {
       profileDir,
       url,
       timeoutMs,
-      viewport: SMOKE_VIEWPORTS[smoke] || null,
+      viewport: SMOKE_VIEWPORTS[smoke] || DEFAULT_SMOKE_VIEWPORT,
       virtualTimeBudgetMs: SMOKE_VIRTUAL_BUDGETS[smoke] || DEFAULT_VIRTUAL_TIME_BUDGET_MS
     });
     const { status, detail } = smokeStatusFromDom(result.stdout);

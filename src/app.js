@@ -298,6 +298,7 @@ const state = {
   focusedCard: null,
   attackIntentIndex: null,
   attackPreviewTargetIndex: null,
+  attackRequiresConfirmation: false,
   autoEnding: false,
   autoEndTimer: null,
   actionWindow: ACTION_WINDOWS.setup,
@@ -356,6 +357,7 @@ let handOrderMode = "draw";
 let chainHistoryExpanded = false;
 let targetDetailReturn = null;
 const directActivationTracker = createDirectActivationTracker();
+const shortAttackViewport = window.matchMedia("(orientation: landscape) and (max-height: 520px) and (max-width: 1040px)");
 const combatHudDamageStage = createCombatHudDamageStage();
 
 const els = {
@@ -675,7 +677,10 @@ function showBattlePreview(attacker, target, owner = null, rival = null) {
 function clearBattlePreview({ preserveAttackIntent = false } = {}) {
   state.battlePreview = null;
   state.attackPreviewTargetIndex = null;
-  if (!preserveAttackIntent) state.attackIntentIndex = null;
+  if (!preserveAttackIntent) {
+    state.attackIntentIndex = null;
+    state.attackRequiresConfirmation = false;
+  }
 }
 
 function hasSelectedAttackIntent() {
@@ -685,6 +690,10 @@ function hasSelectedAttackIntent() {
     Boolean(state.player.field[state.attackIntentIndex]);
 }
 
+function hasAttackConfirmation() {
+  return state.attackRequiresConfirmation && hasSelectedAttackIntent();
+}
+
 function selectedAttackPreview() {
   if (!canPlayerAct() || !hasSelectedAttackIntent()) return null;
   const attackerIndex = state.selected.index;
@@ -692,8 +701,9 @@ function selectedAttackPreview() {
   if (!attacker) return null;
   const projection = projectBattleFromUiState(state, "player", { attackerIndex });
   if (!projection.inAttackIntentWindow || !projection.attackActions.length) return null;
-  if (projection.attackActions.length === 1) {
-    const targetIndex = projection.attackActions[0].targetIndex;
+  const selectedTarget = projection.attackActions.find(({ targetIndex }) => targetIndex === state.attackPreviewTargetIndex);
+  if (selectedTarget || projection.attackActions.length === 1) {
+    const { targetIndex } = selectedTarget || projection.attackActions[0];
     return makeBattlePreview(attacker, targetIndex >= 0 ? state.ai.field[targetIndex] : null, state.player, state.ai);
   }
   return makeAttackIntentPreview(attacker, {
@@ -2540,6 +2550,7 @@ function canUseAttackIntentWindow() {
 
 async function quickAttackOnlyTarget(attackerIndex) {
   if (!canPlayerAct()) return false;
+  if (hasAttackConfirmation() && state.selected.index === attackerIndex) return false;
   if (state.pendingTarget) {
     speak(currentTargetSelectionDisplay().text);
     resetPlayerIdleCountdown();
@@ -2556,7 +2567,7 @@ async function quickAttackOnlyTarget(attackerIndex) {
   clearBattlePreview();
   showDetail(attacker);
   const targets = projectBattleFromUiState(state, "player", { attackerIndex }).attackActions;
-  if (targets.length > 1) {
+  if (targets.length > 1 || (shortAttackViewport.matches && targets.length === 1)) {
     prepareSelectedMonsterAttack();
     return false;
   }
@@ -2922,16 +2933,7 @@ async function handleAiSlot(index, interaction = {}) {
     resumePlayerIdleCountdownAfterPassiveIntent();
     return;
   }
-  if (!canUseBattleActions()) {
-    if (state.phase === PHASES.main) {
-      if (!enterPlayerBattlePhase("你发动攻击", { preserveSelection: true, quiet: true })) return;
-    } else {
-      cue("当前时点不能攻击。");
-      resumePlayerIdleCountdownAfterPassiveIntent();
-      return;
-    }
-  }
-  await queuePendingAttack(index);
+  await handleAttackTarget(index);
 }
 
 async function handleAiPanelAttack() {
@@ -2947,6 +2949,32 @@ async function handleAiPanelAttack() {
     resumePlayerIdleCountdownAfterPassiveIntent();
     return;
   }
+  await handleAttackTarget(-1);
+}
+
+async function handleAttackTarget(targetIndex) {
+  if (hasAttackConfirmation() || shortAttackViewport.matches) {
+    const projection = projectBattleFromUiState(state, "player", { attackerIndex: state.selected.index });
+    if (!projection.attackActions.some((action) => action.targetIndex === targetIndex)) {
+      cue("请选择高亮的攻击目标。");
+      resetPlayerIdleCountdown();
+      return;
+    }
+    const focusedSlot = document.activeElement?.closest("#aiField .attack-target")?.dataset.index;
+    if (hasAttackConfirmation()) {
+      state.attackPreviewTargetIndex = targetIndex;
+      render();
+      resetPlayerIdleCountdown();
+    } else {
+      prepareSelectedMonsterAttack({ targetIndex });
+    }
+    if (focusedSlot != null) els.aiField.querySelector(`[data-index="${focusedSlot}"]`)?.focus({ preventScroll: true });
+    return;
+  }
+  await executeSelectedAttack(targetIndex);
+}
+
+async function executeSelectedAttack(targetIndex) {
   if (!canUseBattleActions()) {
     if (state.phase === PHASES.main) {
       if (!enterPlayerBattlePhase("你发动攻击", { preserveSelection: true, quiet: true })) return;
@@ -2956,7 +2984,7 @@ async function handleAiPanelAttack() {
       return;
     }
   }
-  await queuePendingAttack(-1);
+  await queuePendingAttack(targetIndex);
 }
 
 async function summonMonster(owner, rival, handIndex, fieldIndex, options = {}) {
@@ -4811,7 +4839,7 @@ function toggleSelectedMode() {
   resolvePlayerActionWindow("切换表示完成");
 }
 
-function prepareSelectedMonsterAttack() {
+function prepareSelectedMonsterAttack({ targetIndex = null } = {}) {
   if (!canPlayerAct() || state.selected?.zone !== "playerField") {
     cue("请选择你场上的怪兽。");
     return;
@@ -4828,8 +4856,14 @@ function prepareSelectedMonsterAttack() {
   const projection = projectBattleFromUiState(state, "player", { attackerIndex });
   clearBattlePreview();
   state.attackIntentIndex = attackerIndex;
+  state.attackRequiresConfirmation = shortAttackViewport.matches;
+  if (state.attackRequiresConfirmation) {
+    state.attackPreviewTargetIndex = targetIndex ?? (projection.attackActions.length === 1 ? projection.attackActions[0].targetIndex : null);
+  }
   playSound("click");
-  const targetHint = projection.canDirectAttack
+  const targetHint = state.attackRequiresConfirmation
+    ? Number.isInteger(state.attackPreviewTargetIndex) ? "查看预计伤害后确认攻击。" : "点选高亮目标查看预计伤害。"
+    : projection.canDirectAttack
     ? projection.targetIndexes.length > 0
       ? "点击高亮的敌方怪兽，或点击对手头像直接攻击。"
       : "点击对手头像确认直接攻击。"
@@ -4837,6 +4871,15 @@ function prepareSelectedMonsterAttack() {
   cue(`${attacker.name} 已准备攻击。${targetHint}`);
   render();
   resetPlayerIdleCountdown();
+}
+
+function handleFieldAttackAction() {
+  if (!hasAttackConfirmation()) return prepareSelectedMonsterAttack();
+  if (!canPlayerAct()) return;
+  const { attackActions } = projectBattleFromUiState(state, "player", { attackerIndex: state.selected.index });
+  if (attackActions.some(({ targetIndex }) => targetIndex === state.attackPreviewTargetIndex)) {
+    return executeSelectedAttack(state.attackPreviewTargetIndex);
+  }
 }
 
 function openSelectedMonsterDetail() {
@@ -5880,7 +5923,13 @@ function currentMonsterSelectionHint() {
       ? `已选择「${card.name}」：${attackReadiness.reason} 可切换表示。`
       : `已选择「${card.name}」：${attackReadiness.reason || modeReadiness.reason || "请选择下一步行动。"}`;
   }
+  if (hasAttackConfirmation()) {
+    return Number.isInteger(state.attackPreviewTargetIndex)
+      ? "查看预计伤害后确认攻击，也可以更换目标。"
+      : "点选高亮目标查看预计伤害。";
+  }
   if (!hasSelectedAttackIntent()) {
+    if (shortAttackViewport.matches) return `已选择「${card.name}」：点“攻击”或高亮目标查看预览。`;
     return `已选择「${card.name}」：点“攻击”进入选目标模式，也可直接点红色目标快捷攻击，或切换表示。`;
   }
   const projection = projectBattleFromUiState(state, "player", { attackerIndex });
@@ -5904,7 +5953,8 @@ function handleDuelFieldBackgroundClick(event) {
 
 function renderCurrentCombatHud() {
   const activeTurn = state.started && !state.gameOver ? state.turn : "idle";
-  return renderCombatHud({
+  const directTargetReady = canPlayerTargetAiPanel();
+  renderCombatHud({
     document,
     body: document.body,
     elements: els,
@@ -5915,8 +5965,13 @@ function renderCurrentCombatHud() {
     activeTurn,
     paused: state.paused,
     startingLife: STARTING_LP,
-    directTargetReady: canPlayerTargetAiPanel()
+    directTargetReady
   });
+  const isChoosingDirect = directTargetReady && hasAttackConfirmation();
+  const directChosen = isChoosingDirect && state.attackPreviewTargetIndex === -1;
+  els.aiPanel.classList.toggle("attack-target-chosen", directChosen);
+  if (isChoosingDirect) els.aiPanel.setAttribute("aria-pressed", String(directChosen));
+  else els.aiPanel.removeAttribute("aria-pressed");
 }
 
 function render(animationKey = "") {
@@ -6088,6 +6143,8 @@ function render(animationKey = "") {
     selectedPlayerMonsterCanAttack: selectedPlayerMonsterAttackValidation.ok,
     selectedPlayerMonsterAttackReason: selectedPlayerMonsterAttackValidation.reason,
     selectedPlayerMonsterAttackIntent: hasSelectedAttackIntent(),
+    attackConfirmation: hasAttackConfirmation(),
+    attackTargetChosen: Number.isInteger(state.attackPreviewTargetIndex),
     selectedPlayerMonsterCanChangeMode: selectedPlayerMonsterModeValidation.ok,
     selectedPlayerMonsterModeReason: selectedPlayerMonsterModeValidation.reason,
     focusedCard: state.focusedCard,
@@ -6256,6 +6313,7 @@ function resolveScenarioEventCardId(cardId) {
 function renderBattlePreview() {
   const preview = state.battlePreview || selectedAttackPreview();
   renderBattlePreviewElement(document, els.battlePreview, preview);
+  els.fieldBattlePreview.dataset.compact = String(hasAttackConfirmation());
   renderBattlePreviewElement(document, els.fieldBattlePreview, preview);
 }
 
@@ -6299,7 +6357,7 @@ function canPlayerTargetAiPanel() {
 }
 
 function showSelectedAttackTargetPreview(targetIndex) {
-  if (!canPlayerAct() || !hasSelectedAttackIntent()) return;
+  if (!canPlayerAct() || !hasSelectedAttackIntent() || hasAttackConfirmation()) return;
   const attackerIndex = state.selected.index;
   const attacker = state.player.field[attackerIndex];
   const projection = projectBattleFromUiState(state, "player", { attackerIndex });
@@ -6312,7 +6370,7 @@ function showSelectedAttackTargetPreview(targetIndex) {
 }
 
 function restoreSelectedAttackPreview() {
-  if (!hasSelectedAttackIntent()) return;
+  if (!hasSelectedAttackIntent() || hasAttackConfirmation()) return;
   clearBattlePreview({ preserveAttackIntent: true });
   renderBattlePreview();
   renderAttackRoutes();
@@ -6332,6 +6390,7 @@ function renderField(root, duelist, owner, animationKey) {
     targetableAt: (index) => isPendingTargetSlot(owner, index),
     targetSelectedAt: (index) => isSelectedTargetSelection(state.pendingTarget, owner, index),
     attackTargetableAt: (index) => isAttackTargetSlot(owner, index),
+    attackChosenAt: (index) => owner === "ai" && hasAttackConfirmation() && state.attackPreviewTargetIndex === index,
     attackReadinessAt: (index) => explainMonsterAttackReadinessFromUiState(state, owner, index),
     selectedTributeIndexes: owner === "player" ? selectedTributeIndexes() : [],
     selectedFusionIndexes: owner === "player" ? selectedFusionIndexes() : [],
@@ -6771,9 +6830,9 @@ els.choiceConfirmBtn.addEventListener("click", () => {
 });
 els.choiceCancelBtn.addEventListener("click", cancelSelectedHandAction);
 els.modeBtn.addEventListener("click", toggleSelectedMode);
-els.detailAttackBtn?.addEventListener("click", prepareSelectedMonsterAttack);
+els.detailAttackBtn?.addEventListener("click", handleFieldAttackAction);
 els.detailSelectionCancelBtn?.addEventListener("click", cancelSelectedMonsterAction);
-els.fieldAttackBtn?.addEventListener("click", prepareSelectedMonsterAttack);
+els.fieldAttackBtn?.addEventListener("click", handleFieldAttackAction);
 els.fieldModeBtn?.addEventListener("click", toggleSelectedMode);
 els.fieldDetailBtn?.addEventListener("click", openSelectedMonsterDetail);
 els.fieldCancelBtn?.addEventListener("click", cancelSelectedMonsterAction);

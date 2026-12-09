@@ -1603,6 +1603,23 @@ body[data-duel-targeting="attack"] #app .duel-table #aiField .slot.attack-target
   font-size: 13px;
 }
 
+.field-battle-preview[data-compact="true"] .battle-preview-title {
+  display: flex;
+  font-size: 11px;
+}
+
+.battle-preview-damage {
+  display: block;
+  margin-top: 3px;
+  color: #e9fbf8;
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+.field-battle-preview[data-preview-mode="intent"] .battle-preview-damage {
+  font-size: 11px;
+}
+
 .field-battle-preview:not(.empty) ~ .field-action-btn {
   min-height: 38px;
 }
@@ -6181,6 +6198,26 @@ body:has(.phase-stage.is-active) .toast.show {
 #compactChoiceText { display: none; }
 
 @media (orientation: landscape) and (max-height: 520px) and (max-width: 1040px) {
+  #fieldActionBar[data-attack-confirmation="true"] {
+    grid-template-rows: auto minmax(44px, auto);
+  }
+
+  #fieldActionBar[data-attack-confirmation="true"] .field-battle-preview:not(.empty) {
+    position: static;
+    width: 100%;
+    max-height: none;
+    padding: 6px 8px;
+    transform: none;
+  }
+
+  #fieldActionBar[data-attack-confirmation="true"] :is(#fieldModeBtn, #fieldDetailBtn) {
+    display: none;
+  }
+
+  .hand-panel:has(#fieldActionBar[data-attack-confirmation="true"]:not([hidden])) {
+    grid-template-rows: 110px minmax(0, 1fr);
+  }
+
   #app #choiceActions:is(.target-choice, .material-choice) #compactChoiceText:not([hidden]) {
     display: block;
     grid-column: 1 / -1;

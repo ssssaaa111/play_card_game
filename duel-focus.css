@@ -218,6 +218,27 @@ body[data-duel-focus="resolution"][data-duel-focus-stage="result"] #app [data-ai
 
 }
 
+body[data-duel-focus="attack"] #app .duel-table :is(.slot.attack-target, #aiPanel).attack-target-chosen {
+  border-color: #88e8dd !important;
+  box-shadow: inset 0 0 0 1px #88e8dd, 0 0 0 2px #88e8dd55;
+}
+
+body:has(#fieldActionBar[data-attack-confirmation="true"]) #app .duel-table .slot.attack-target::after {
+  content: "查看预览";
+}
+
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 1040px) {
+  body:not([data-online-status])[data-duel-selection="playerField"] #app .duel-table .slot.attack-target::after {
+    content: "查看预览";
+  }
+}
+
+body:has(#fieldActionBar[data-attack-confirmation="true"]) #app .duel-table .slot.attack-target.attack-target-chosen::after {
+  content: "已选目标";
+  color: #dcfffa;
+  background: #163b3e;
+}
+
 @media (prefers-reduced-motion: reduce) {
   #app .duel-table :is(.slot, .trap-slot),
   #app .duel-table :is(#playerPanel, #aiPanel),

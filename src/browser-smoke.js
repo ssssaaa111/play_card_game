@@ -689,7 +689,7 @@ async function runSkipLockSmoke(ctx) {
   setSmokeStatus("passed", "skip-lock");
 }
 
-async function runDirectGuardSmoke(ctx) {
+async function runDirectGuardSmoke(ctx, { shortLandscape = false } = {}) {
   setSmokeStatus("running", "direct-guard");
   await startSmokeDuel(ctx, "direct");
   const aiLpBefore = ctx.state.ai.lp;
@@ -700,7 +700,17 @@ async function runDirectGuardSmoke(ctx) {
     throw new Error("敌方空召唤区不应作为攻击候选");
   }
   clickSmokeElement(ctx.els.aiPanel, "AI 玩家面板");
-  await waitForSmoke(() => ctx.state.phase === "battle" && (ctx.state.log[0] || "").includes("攻击无效"), "裸直击被规则拦截");
+  if (shortLandscape) {
+    if (ctx.state.phase !== "main" || ctx.state.attackIntentIndex !== null) throw new Error("非法直击不应离开主要阶段");
+    clickSmokeElementCenter(ctx.els.fieldAttackBtn, "打开唯一怪兽攻击目标");
+    if (ctx.els.fieldAttackBtn.disabled || ctx.els.fieldBattlePreview.dataset.previewMode !== "target" ||
+        fieldSlot(ctx.els, "ai", 0).getAttribute("aria-pressed") !== "true") {
+      throw new Error("唯一攻击目标应自动选中并等待确认");
+    }
+    clickSmokeElementCenter(ctx.els.fieldCancelBtn, "取消对唯一目标的攻击");
+  } else {
+    await waitForSmoke(() => ctx.state.phase === "battle" && (ctx.state.log[0] || "").includes("攻击无效"), "裸直击被规则拦截");
+  }
   if (ctx.state.ai.lp !== aiLpBefore) throw new Error("裸直击不应造成伤害");
   if (ctx.state.player.field[0]?.used) throw new Error("非法直击不应消耗攻击机会");
 
@@ -710,6 +720,13 @@ async function runDirectGuardSmoke(ctx) {
   await waitForSmoke(() => ctx.state.player.directAttacks > 0, "获得直接攻击许可");
   clickSmokeElement(fieldCard(ctx.els, "player", "star-lancer"), "星轨枪兵");
   clickSmokeElement(ctx.els.aiPanel, "AI 玩家面板");
+  if (shortLandscape) {
+    if (ctx.els.fieldBattlePreview.dataset.previewMode !== "direct" || ctx.els.fieldAttackBtn.disabled ||
+        ctx.state.ai.lp !== aiLpBefore || ctx.state.player.directAttacks < 1) {
+      throw new Error("直击预览应等待确认并保留生命值和直击许可");
+    }
+    clickSmokeElementCenter(ctx.els.fieldAttackBtn, "确认直击");
+  }
   await waitForSmoke(() => ctx.state.ai.lp < aiLpBefore, "许可直击造成伤害", 9000);
   if (!ctx.els.choiceActions.hidden) throw new Error("攻击目标点击后不应再等待二次确认");
   if (!ctx.state.player.field[0]?.used) throw new Error("成功直击应该消耗攻击机会");
@@ -9314,6 +9331,58 @@ async function runAttackDoubleClickMultiTargetSmoke(ctx) {
   setSmokeStatus("passed", smokeName);
 }
 
+async function runShortLandscapeAttackPreviewSmoke(ctx) {
+  const smokeName = "short-landscape-attack-preview-basic";
+  setSmokeStatus("running", smokeName);
+  await startSmokeDuel(ctx, "target");
+  const { aiField, duelArena, fieldAttackBtn, fieldBattlePreview, fieldCancelBtn, fieldModeBtn } = ctx.els;
+  const lpBefore = ctx.state.ai.lp;
+  const attackCount = countGameEvents(ctx.state, "ATTACK_DECLARED");
+  const clickTarget = (index) => clickSmokeElementCenter(fieldSlot(ctx.els, "ai", index), `${smokeName}: choose target ${index}`);
+  const assertPreview = (index, targetName, damageText) => {
+    const previewRect = fieldBattlePreview.getBoundingClientRect();
+    const cancelRect = fieldCancelBtn.getBoundingClientRect();
+    if (!previewRect.height || previewRect.left < duelArena.getBoundingClientRect().right - 1 ||
+        previewRect.bottom > cancelRect.top || cancelRect.bottom > window.innerHeight ||
+        !fieldBattlePreview.querySelector(".battle-preview-title")?.textContent.includes(targetName) ||
+        fieldBattlePreview.querySelector(".battle-preview-damage")?.textContent !== damageText ||
+        fieldSlot(ctx.els, "ai", index).getAttribute("aria-pressed") !== "true" ||
+        aiField.querySelectorAll(".attack-target-chosen").length !== 1 || fieldAttackBtn.disabled ||
+        ctx.state.phase !== "main" || countGameEvents(ctx.state, "ATTACK_DECLARED") !== attackCount || ctx.state.ai.lp !== lpBefore) {
+      throw new Error(`${smokeName}: the dock should preview ${targetName} without declaring the attack`);
+    }
+  };
+
+  clickSmokeElementCenter(fieldCard(ctx.els, "player", "star-lancer"), `${smokeName}: select the attacker`);
+  clickSmokeElementCenter(fieldAttackBtn, `${smokeName}: open target selection`);
+  if (!fieldAttackBtn.disabled || fieldBattlePreview.dataset.previewMode !== "intent") {
+    throw new Error(`${smokeName}: a multi-target attack needs a target before confirmation`);
+  }
+  clickTarget(0);
+  assertPreview(0, "铁壁守卫", "预计对方 −900 LP");
+  fieldSlot(ctx.els, "ai", 0).dispatchEvent(new PointerEvent("pointerleave"));
+  assertPreview(0, "铁壁守卫", "预计对方 −900 LP");
+  clickTarget(1);
+  assertPreview(1, "天岚突袭者", "预计对方 −250 LP");
+  clickSmokeElementCenter(fieldCard(ctx.els, "player", "star-lancer"), `${smokeName}: tap the attacker during preview`);
+  assertPreview(1, "天岚突袭者", "预计对方 −250 LP");
+  clickSmokeElementCenter(fieldCancelBtn, `${smokeName}: cancel the planned attack`);
+  if (ctx.state.attackIntentIndex !== null || ctx.state.selected?.index !== 0 || fieldModeBtn.disabled ||
+      fieldBattlePreview.dataset.previewMode !== "empty" || ctx.state.player.field[0]?.used ||
+      countGameEvents(ctx.state, "ATTACK_DECLARED") !== attackCount) {
+    throw new Error(`${smokeName}: cancel must preserve the attacker and its available actions`);
+  }
+  clickTarget(1);
+  assertPreview(1, "天岚突袭者", "预计对方 −250 LP");
+  clickSmokeElementCenter(fieldAttackBtn, `${smokeName}: confirm the selected attack`);
+  await waitForSmoke(() => ctx.state.ai.lp === lpBefore - 250 && !fieldCard(ctx.els, "ai", "sky-raider"),
+    `${smokeName}: the confirmed attack resolves`, 12000);
+  if (!fieldCard(ctx.els, "ai", "iron-guardian") || countGameEvents(ctx.state, "ATTACK_DECLARED") !== attackCount + 1) {
+    throw new Error(`${smokeName}: only the confirmed target should be attacked`);
+  }
+  setSmokeStatus("passed", `${window.innerWidth}×${window.innerHeight}, 900 / 250 LP previews`);
+}
+
 async function runAiModeEventSmoke(ctx) {
   setSmokeStatus("running", "ai-mode-event");
   await startSmokeDuel(ctx, "combo");
@@ -11342,6 +11411,7 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
   const smokeRuns = {
     "skip-lock": runSkipLockSmoke,
     "direct-guard": runDirectGuardSmoke,
+    "short-landscape-direct-attack-basic": (ctx) => runDirectGuardSmoke(ctx, { shortLandscape: true }),
     "direct-shield-consume": runDirectShieldConsumeSmoke,
     "guard-counter": runGuardCounterSmoke,
     "ai-guard-skip": runAiGuardSkipSmoke,
@@ -11483,6 +11553,7 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     "phase-window-ownership-basic": runPhaseWindowOwnershipBasicSmoke,
     "mode-auto-end": runModeAutoEndSmoke,
     "attack-double-click-multi-target-basic": runAttackDoubleClickMultiTargetSmoke,
+    "short-landscape-attack-preview-basic": runShortLandscapeAttackPreviewSmoke,
     "ai-mode-event": runAiModeEventSmoke,
     "invalid-spell-auto-end": runInvalidSpellAutoEndSmoke,
     "pause-detail": runPauseDetailSmoke,

@@ -102,6 +102,7 @@ export function makeAttackIntentPreview(attacker, { targetCount = 0, canDirectAt
     mode: "intent",
     badge: "攻击就绪",
     tone: "intent",
+    compact: { title: attacker.name, detail: "点选高亮目标查看预计伤害" },
     rows: [
       { label: "攻击方", value: `${attacker.name} / 攻击 ${totalAtk(attacker)}` },
       { label: "合法目标", value: targetSummary }
@@ -112,6 +113,10 @@ export function makeAttackIntentPreview(attacker, { targetCount = 0, canDirectAt
         ? "对方场上没有可阻挡的怪兽，可以直接攻击玩家。"
         : "当前没有可执行的攻击目标。"
   };
+}
+
+function compactBattlePreview(title, amount, recipient = "对方") {
+  return { title, detail: amount ? `预计${recipient} −${amount} LP` : "预计 0 伤害" };
 }
 
 export function makeBattlePreview(attacker, target, owner = null, rival = null) {
@@ -129,6 +134,7 @@ export function makeBattlePreview(attacker, target, owner = null, rival = null) 
       mode: "direct",
       badge: "直击",
       tone: "",
+      compact: compactBattlePreview("对方玩家", attack),
       rows,
       result: `${attacker.name} 将直接攻击玩家。`
     };
@@ -156,6 +162,7 @@ export function makeBattlePreview(attacker, target, owner = null, rival = null) 
       mode: "target",
       compare,
       tone: target.mode === "defense" ? "guard" : "advantage",
+      compact: compactBattlePreview(target.name, rawDamage),
       rows,
       result: piercesDefense
         ? `目标会被击破；神格贯穿会造成 ${rawDamage} 点差值伤害。`
@@ -172,6 +179,7 @@ export function makeBattlePreview(attacker, target, owner = null, rival = null) 
         mode: "target",
         compare,
         tone: "guard",
+        compact: compactBattlePreview(target.name, Math.abs(diff), "我方"),
         rows,
         result: `攻击方承受 ${Math.abs(diff)} 点守备力差值伤害；双方怪兽保留，目标会产生战斗损耗。`
       };
@@ -181,6 +189,7 @@ export function makeBattlePreview(attacker, target, owner = null, rival = null) 
       mode: "target",
       compare,
       tone: "danger",
+      compact: compactBattlePreview(target.name, Math.abs(diff), "我方"),
       rows,
       result: `攻击方会被破坏并承受 ${Math.abs(diff)} 点生命值伤害；目标会产生战斗损耗。`
     };
@@ -191,6 +200,7 @@ export function makeBattlePreview(attacker, target, owner = null, rival = null) 
       mode: "target",
       compare,
       tone: "guard",
+      compact: compactBattlePreview(target.name, 0),
       rows,
       result: "守备怪兽挡下攻击，双方怪兽保留。"
     };
@@ -200,6 +210,7 @@ export function makeBattlePreview(attacker, target, owner = null, rival = null) 
     mode: "target",
     compare,
     tone: "danger",
+    compact: compactBattlePreview(target.name, 0),
     rows,
     result: "双方数值相同，预计同归于尽。"
   };

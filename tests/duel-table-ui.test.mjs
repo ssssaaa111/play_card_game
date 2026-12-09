@@ -118,7 +118,7 @@ test("selected field monsters expose a unified contextual action dock", () => {
   assert.match(css, /\.field-battle-preview\[data-preview-mode="intent"\][\s\S]*grid-template-columns: max-content minmax\(0, 1fr\)/);
   assert.match(app, /fieldAttackBtn: document\.querySelector\("#fieldAttackBtn"\)/);
   assert.match(app, /fieldModeBtn: document\.querySelector\("#fieldModeBtn"\)/);
-  assert.match(app, /els\.fieldAttackBtn\?\.addEventListener\("click", prepareSelectedMonsterAttack\)/);
+  assert.match(app, /els\.fieldAttackBtn\?\.addEventListener\("click", handleFieldAttackAction\)/);
   assert.match(app, /els\.fieldModeBtn\?\.addEventListener\("click", toggleSelectedMode\)/);
   assert.match(app, /els\.fieldDetailBtn\?\.addEventListener\("click", openSelectedMonsterDetail\)/);
   assert.match(app, /els\.fieldCancelBtn\?\.addEventListener\("click", cancelSelectedMonsterAction\)/);
