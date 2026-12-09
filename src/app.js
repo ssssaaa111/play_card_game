@@ -940,7 +940,7 @@ const aiActionPlayback = createAiActionPlayback({
   } : {}),
   isPaused: isAiPlaybackPaused,
   onChange: ({ action, history, index, total }) => {
-    aiPlaybackStage = aiActionStageAt(0);
+    if (!action || action.sequence !== pendingAiReveal?.sequence) aiPlaybackStage = aiActionStageAt(0);
     pendingAiReveal = withAiRevealQueuePosition(action, { index, total });
     aiActionHistory = history;
     if (action) clearPlayerIdleTimers();
@@ -1050,7 +1050,7 @@ function renderAiReveal() {
       button.appendChild(title);
       button.appendChild(summary);
       button.title = `${entry.title}：${entry.summary}`;
-      button.addEventListener("click", () => openCardDetail(entry.cardId));
+      button.addEventListener("click", () => openCardDetail(entry.cardId, { returnToPlayback: button }));
       els.aiActionHistory.appendChild(button);
     }
   }
@@ -5668,7 +5668,7 @@ function showDetail(card) {
   renderFocusedCardInspector();
 }
 
-function openCardDetail(cardOrId, { returnToTarget = null, returnToRecord = null } = {}) {
+function openCardDetail(cardOrId, { returnToTarget = null, returnToRecord = null, returnToPlayback = null } = {}) {
   const view = cardInspectorViewModel(cardOrId, { effectMarkers: focusedCardEffectMarkers(cardOrId) });
   const card = view?.card;
   if (!card) {
@@ -5687,6 +5687,12 @@ function openCardDetail(cardOrId, { returnToTarget = null, returnToRecord = null
   els.cardModal.dataset.returnTo = returnToTarget ? "target" : returnToRecord ? "record" : "";
   els.zoomClose.textContent = returnToTarget ? "返回目标" : returnToRecord ? "返回记录" : "×";
   els.zoomClose.setAttribute("aria-label", returnToTarget ? "返回目标选择" : returnToRecord ? "返回战斗记录" : "关闭卡牌详情");
+  if (returnToPlayback) {
+    cardDetailReturn = () => returnToPlayback;
+    els.cardModal.dataset.returnTo = "playback";
+    els.zoomClose.textContent = "返回播报";
+    els.zoomClose.setAttribute("aria-label", "返回对手行动");
+  }
   renderCardDetailModal(document, els, view, { asset: monsterAsset(card) });
   if (cardDetailReturn) els.zoomClose.focus({ preventScroll: true });
   clearPlayerIdleTimers();
@@ -5705,7 +5711,9 @@ function closeCardDetail() {
   cardDetailReturn = null;
   hideCardDetailModal(els);
   const origin = returnFocus?.();
-  if (origin && !origin.closest('[aria-hidden="true"]')) origin.focus({ preventScroll: true });
+  if (origin?.isConnected && origin.getClientRects().length && !origin.closest('[aria-hidden="true"]')) {
+    origin.focus({ preventScroll: true });
+  }
   resetPlayerIdleCountdown();
 }
 
@@ -6912,7 +6920,7 @@ els.cardModal?.addEventListener("keydown", (event) => {
   closeCardDetail();
 });
 els.aiRevealDetail.addEventListener("click", () => {
-  if (pendingAiReveal?.cardId) openCardDetail(pendingAiReveal.cardId);
+  if (pendingAiReveal?.cardId) openCardDetail(pendingAiReveal.cardId, { returnToPlayback: els.aiRevealDetail });
 });
 els.aiRevealContinue.addEventListener("click", confirmAiRevealContinue);
 els.aiActionPause.addEventListener("click", () => {
@@ -6925,11 +6933,13 @@ els.aiHistoryToggle.addEventListener("click", () => {
   syncAiPlaybackPause();
   clearPlayerIdleTimers();
   renderAiReveal();
+  els.aiHistoryClose.focus({ preventScroll: true });
 });
 els.aiHistoryClose.addEventListener("click", () => {
   aiHistoryOpen = false;
   syncAiPlaybackPause();
   renderAiReveal();
+  els.aiHistoryToggle.focus({ preventScroll: true });
   resetPlayerIdleCountdown();
 });
 els.chainYes.addEventListener("click", confirmTrapChoice);

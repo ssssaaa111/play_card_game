@@ -9533,17 +9533,33 @@ async function runInvalidSpellAutoEndSmoke(ctx) {
 async function runPauseDetailSmoke(ctx) {
   setSmokeStatus("running", "pause-detail");
   await startSmokeDuel(ctx, "direct");
+  const detailName = document.querySelector("#detailName");
+  const settings = document.querySelector("#utilityMenuToggle");
   clickSmokeElement(handCard(ctx.els, "mirror-snare"), "镜光反制手牌");
   clickSmokeElement(ctx.els.playerTraps.querySelector(".trap-slot.empty"), "空陷阱区");
   await waitForSmoke(() => trapCard(ctx.els, "player", "mirror-snare"), "镜光反制盖放");
   clickSmokeElement(fieldCard(ctx.els, "player", "star-lancer"), "选择星轨枪兵");
   await waitForSmoke(() => !ctx.els.modeBtn.disabled, "怪兽切换表示可用");
   clickSmokeElement(trapCard(ctx.els, "player", "mirror-snare"), "查看盖放陷阱");
-  await waitForSmoke(() => ctx.els.detailName.textContent === "镜光反制" && ctx.els.modeBtn.disabled, "陷阱详情清掉怪兽选择");
-  clickSmokeElement(ctx.els.pauseBtn, "暂停按钮");
+  await waitForSmoke(() => detailName.textContent === "镜光反制" && ctx.els.modeBtn.disabled, "陷阱详情清掉怪兽选择");
+  if (!settings.hidden) clickSmokeElementCenter(settings, "pause-detail: open Settings");
+  clickSmokeElementCenter(ctx.els.pauseBtn, "暂停按钮");
   await waitForSmoke(() => ctx.state.paused, "暂停状态");
-  clickSmokeElement(handCard(ctx.els, "war-chant"), "暂停时查看战意高扬");
-  await waitForSmoke(() => ctx.els.detailName.textContent === "战意高扬", "暂停时手牌详情切换");
+  const eventCount = ctx.state.gameEvents.length;
+  const card = ctx.state.player.hand.find((entry) => entry?.id === "war-chant");
+  const hand = () => handCard(ctx.els, "war-chant");
+  clickSmokeElementCenter(hand(), "暂停时查看战意高扬");
+  await waitForSmoke(() => detailName.textContent === "战意高扬", "暂停时手牌详情切换");
+  clickSmokeElementCenter(hand()?.querySelector(".card-detail-entry"), "pause-detail: open the paused hand detail");
+  await assertCardDetailModal(ctx, card, "pause-detail");
+  clickSmokeElementCenter(ctx.els.zoomClose, "pause-detail: close the card detail");
+  if (!ctx.state.paused || ctx.state.gameEvents.length !== eventCount || ctx.state.selected ||
+      !ctx.state.player.hand.some((entry) => entry?.uid === card.uid)) {
+    throw new Error("pause-detail: inspecting a card must preserve the pause and duel state");
+  }
+  if (!settings.hidden) clickSmokeElementCenter(settings, "pause-detail: reopen Settings");
+  clickSmokeElementCenter(ctx.els.pauseBtn, "pause-detail: resume the duel");
+  await waitForSmoke(() => !ctx.state.paused && ctx.state.turn === "player", "决斗恢复到当前回合");
   setSmokeStatus("passed", "pause-detail");
 }
 
@@ -9639,6 +9655,17 @@ async function runAiCardRevealQueueSmoke(ctx) {
   setSmokeStatus("running", "ai-card-reveal-queue");
   await startSmokeDuel(ctx, "direct");
   const handBeforeReveal = ctx.els.hand.getBoundingClientRect();
+  const field = ctx.els.playerField.closest(".field");
+  const assertMonsterRowsFit = (stage) => {
+    const bounds = field.getBoundingClientRect();
+    const opponent = ctx.els.aiField.getBoundingClientRect();
+    const player = ctx.els.playerField.getBoundingClientRect();
+    if (opponent.top < bounds.top - 1 || player.bottom > bounds.bottom + 1 ||
+        Math.min(player.height, opponent.height) < 52) {
+      throw new Error(`ai-card-reveal-queue: ${stage} rows must fit the field (${window.innerWidth}×${window.innerHeight}, ${bounds.top}–${bounds.bottom}, ${opponent.top}–${player.bottom})`);
+    }
+  };
+  assertMonsterRowsFit("before playback");
   const assertHandAccessDuringReveal = () => {
     const hand = ctx.els.hand.getBoundingClientRect();
     const dock = ctx.els.aiActionDock.getBoundingClientRect();
@@ -9658,10 +9685,7 @@ async function runAiCardRevealQueueSmoke(ctx) {
       return document.elementFromPoint(x, y)?.closest('[data-zone="hand"]') === card;
     });
     if (!accessible) throw new Error("ai-card-reveal-queue: a visible hand card must still receive pointer input");
-    const arena = ctx.els.hand.ownerDocument.querySelector(".arena").getBoundingClientRect();
-    if (ctx.els.playerField.getBoundingClientRect().bottom > arena.bottom + 2) {
-      throw new Error("ai-card-reveal-queue: announcement layout must not clip the player field");
-    }
+    assertMonsterRowsFit("during playback");
     for (const button of [ctx.els.aiRevealDetail, ctx.els.aiActionPause, ctx.els.aiRevealContinue, document.querySelector("#utilityMenuToggle")]) {
       if (!button || button.hidden || getComputedStyle(button).display === "none") continue;
       const rect = button.getBoundingClientRect();
@@ -9707,6 +9731,15 @@ async function runAiCardRevealQueueSmoke(ctx) {
       document.body.dataset.duelFocusActor !== "ai") {
     throw new Error("ai-card-reveal-queue: playback must begin from the public source beat");
   }
+  clickSmokeElementCenter(ctx.els.aiActionPause, "ai-card-reveal-queue: pause the first announcement");
+  await waitForSmoke(() => ctx.els.aiActionDock.dataset.paused === "true", "ai-card-reveal-queue: pause applies");
+  const pausedProgress = ctx.els.aiActionMeter.style.transform;
+  await new Promise((resolve) => window.setTimeout(resolve, 650));
+  if (ctx.els.aiActionMeter.style.transform !== pausedProgress || !ctx.els.aiRevealContinue.disabled ||
+      !aiRevealVisible(ctx.els, first.id)) {
+    throw new Error("ai-card-reveal-queue: pause should keep the same announcement and progress");
+  }
+  clickSmokeElementCenter(ctx.els.aiActionPause, "ai-card-reveal-queue: resume the first announcement");
   await waitForSmoke(
     () => ctx.els.aiRevealModal?.dataset.actionStage === "target" &&
       ctx.els.aiRevealSummary?.textContent.includes("作用目标：你") &&
@@ -9730,16 +9763,35 @@ async function runAiCardRevealQueueSmoke(ctx) {
     6000
   );
   assertHandAccessDuringReveal();
-  clickSmokeElement(ctx.els.aiRevealDetail, "ai-card-reveal-queue: inspect second reveal");
+  clickSmokeElementCenter(ctx.els.aiRevealDetail, "ai-card-reveal-queue: inspect second reveal");
   await assertCardDetailModal(ctx, second, "ai-card-reveal-queue");
+  if (document.activeElement !== ctx.els.zoomClose || ctx.els.zoomClose.textContent !== "返回播报") {
+    throw new Error("ai-card-reveal-queue: the detail modal should focus its return button");
+  }
   await new Promise((resolve) => window.setTimeout(resolve, 2600));
   if (!aiRevealVisible(ctx.els, second.id)) throw new Error("ai-card-reveal-queue: detail must pause playback");
-  clickSmokeElement(ctx.els.zoomClose, "ai-card-reveal-queue: close second detail");
+  clickSmokeElementCenter(ctx.els.zoomClose, "ai-card-reveal-queue: close second detail");
   await waitForSmoke(() => !ctx.els.cardModal.classList.contains("show"), "ai-card-reveal-queue: detail closes");
+  if (document.activeElement !== ctx.els.aiRevealDetail) {
+    throw new Error("ai-card-reveal-queue: closing detail should return focus to the active announcement");
+  }
   await Promise.all([firstReveal, secondReveal]);
   await waitForSmoke(() => !ctx.els.aiRevealModal.classList.contains("show"), "ai-card-reveal-queue: reveal queue closes");
   if (document.body.dataset.duelFocus === "resolution") {
     throw new Error("ai-card-reveal-queue: battlefield focus should clear after the reveal queue closes");
+  }
+  assertMonsterRowsFit("after playback");
+  clickSmokeElementCenter(ctx.els.aiHistoryToggle, "ai-card-reveal-queue: open opponent history");
+  const historyCard = ctx.els.aiActionHistory.querySelector(`[data-card-id="${second.id}"]`);
+  clickSmokeElementCenter(historyCard, "ai-card-reveal-queue: inspect the second history entry");
+  await assertCardDetailModal(ctx, second, "ai-card-reveal-queue: history detail");
+  clickSmokeElementCenter(ctx.els.zoomClose, "ai-card-reveal-queue: return from history detail");
+  if (document.activeElement !== historyCard || ctx.els.aiActionDock.dataset.history !== "true") {
+    throw new Error("ai-card-reveal-queue: history detail should return to the same entry");
+  }
+  clickSmokeElementCenter(ctx.els.aiHistoryClose, "ai-card-reveal-queue: return to the duel");
+  if (document.activeElement !== ctx.els.aiHistoryToggle || !ctx.els.aiActionDock.hidden) {
+    throw new Error("ai-card-reveal-queue: leaving history should return control to the duel");
   }
   if (!ctx.state.started || ctx.state.gameOver) {
     throw new Error(`ai-card-reveal-queue: duel should continue after queued reveals. ${smokeDebug(ctx)}`);
@@ -11664,6 +11716,7 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     "battle-log-card-detail": runBattleLogCardDetailSmoke,
     "ai-card-reveal-confirm": runAiCardRevealConfirmSmoke,
     "ai-card-reveal-queue": runAiCardRevealQueueSmoke,
+    "short-desktop-ai-card-reveal-queue": runAiCardRevealQueueSmoke,
     "custom-deck-editor-basic": runCustomDeckEditorSmoke,
     "custom-deck-editor-desktop": (ctx) => runCustomDeckEditorSmoke(ctx, "custom-deck-editor-desktop"),
     "pre-duel-deck-preview": runPreDuelDeckPreviewSmoke,
