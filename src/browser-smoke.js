@@ -8621,8 +8621,45 @@ async function runChainAttackReentrySmoke(ctx) {
   setSmokeStatus("passed", "chain-attack-reentry");
 }
 
-async function runChainWeakenResolutionSmoke(ctx) {
-  setSmokeStatus("running", "chain-weaken-resolution");
+async function runShortLandscapeTrapDeclineSmoke(ctx) {
+  const smokeName = "short-landscape-trap-decline-basic";
+  setSmokeStatus("running", smokeName);
+  await startSmokeDuel(ctx, "trapChoice");
+  ctx.state.ai.hand = [];
+  ctx.state.ai.deck = [];
+  const lpBefore = ctx.state.player.lp;
+  await finishPlayerTurn(ctx);
+  const { chainModal, chainChoices, chainCompactText, chainTimer, chainYes, chainNo, attackResponseNotice } = ctx.els;
+  await waitForSmoke(() => chainModal.classList.contains("show"), `${smokeName}: response opens`, 16000);
+  const choicesRect = chainChoices.getBoundingClientRect();
+  const footerRect = chainNo.getBoundingClientRect();
+  if (choicesRect.height < 88 || choicesRect.bottom > footerRect.top || footerRect.bottom > window.innerHeight ||
+      chainYes.getBoundingClientRect().bottom > window.innerHeight || !chainYes.disabled ||
+      !chainCompactText.textContent.includes("→ 我方玩家") || chainTimer.hidden ||
+      !chainTimer.getBoundingClientRect().height || !/^\d+s$/.test(chainTimer.textContent)) {
+    throw new Error(`${smokeName}: both candidates, attack context, timer and footer must fit in the dock`);
+  }
+  clickSmokeElementCenter(chainChoiceButton(ctx.els, "void-lock"), `${smokeName}: select the second trap`);
+  if (chainYes.disabled || chainChoiceButton(ctx.els, "void-lock").getAttribute("aria-pressed") !== "true") {
+    throw new Error(`${smokeName}: tapping a candidate should enable activation without spending it`);
+  }
+  clickSmokeElementCenter(chainNo, `${smokeName}: decline the response`);
+  await waitForSmoke(() => !attackResponseNotice.hidden, `${smokeName}: decline notice`);
+  if (!attackResponseNotice.textContent.includes("已放弃响应 · 攻击继续") || ctx.state.player.lp !== lpBefore ||
+      countGameEvents(ctx.state, "BATTLE_RESOLVED") !== 0 || countGameEvents(ctx.state, "CHAIN_LINK_ADDED") !== 0) {
+    throw new Error(`${smokeName}: the decline notice must precede battle damage`);
+  }
+  await waitForSmoke(() => ctx.state.player.lp === lpBefore - 1800, `${smokeName}: direct attack lands`, 12000);
+  if (!attackResponseNotice.hidden || countGameEvents(ctx.state, "BATTLE_RESOLVED") !== 1 ||
+      !["mirror-snare", "void-lock"].every((id) => ctx.state.player.traps.some((card) => card?.id === id))) {
+    throw new Error(`${smokeName}: decline must preserve both traps and settle one attack`);
+  }
+  setSmokeStatus("passed", `${window.innerWidth}×${window.innerHeight}, 1800 LP`);
+}
+
+async function runChainWeakenResolutionSmoke(ctx, { shortLandscape = false } = {}) {
+  const smokeName = shortLandscape ? "short-landscape-trap-resolution-basic" : "chain-weaken-resolution";
+  setSmokeStatus("running", smokeName);
   await startSmokeDuel(ctx, "chain");
   ctx.state.ai.hand = [];
   ctx.state.ai.deck = [];
@@ -8632,13 +8669,26 @@ async function runChainWeakenResolutionSmoke(ctx) {
   clickSmokeElement(handCard(ctx.els, "weakening-web"), "选择弱化力场");
   clickSmokeElement(ctx.els.playerTraps.querySelector(".trap-slot.empty"), "盖放弱化力场");
   await waitForSmoke(() => ctx.state.player.traps.some((card) => card?.id === "weakening-web"), "弱化力场盖放成功");
-  const aiLpBefore = ctx.state.ai.lp;
   await finishPlayerTurn(ctx);
   await waitForSmoke(() => ctx.els.chainModal.classList.contains("show"), "弱化力场响应窗口", 16000);
+  const aiLpBefore = ctx.state.ai.lp;
   if (!ctx.els.chainText.textContent.includes("弱化力场")) {
     throw new Error("弱化力场响应提示缺少陷阱名称");
   }
-  clickSmokeElement(ctx.els.chainYes, "确认发动弱化力场");
+  const { chainYes, attackResponseNotice } = ctx.els;
+  if (shortLandscape) {
+    await waitForSmoke(() => chainYes.getBoundingClientRect().bottom <= window.innerHeight, "响应按钮进入视口");
+    clickSmokeElementCenter(chainYes, "确认发动弱化力场");
+    await waitForSmoke(() => !attackResponseNotice.hidden, "连锁结算提示");
+    const resolvedChains = countGameEvents(ctx.state, "CHAIN_RESOLVED");
+    const resolvedBattles = countGameEvents(ctx.state, "BATTLE_RESOLVED");
+    if (!attackResponseNotice.textContent.includes("弱化力场 · 效果已结算 · 攻击继续") ||
+        ctx.state.ai.lp !== aiLpBefore || resolvedChains !== 1 || resolvedBattles !== 0) {
+      throw new Error(`${smokeName}: unexpected outcome before damage (${attackResponseNotice.textContent}, ${ctx.state.ai.lp}/${aiLpBefore} LP, ${resolvedChains} chains, ${resolvedBattles} battles)`);
+    }
+  } else {
+    clickSmokeElement(chainYes, "确认发动弱化力场");
+  }
   await waitForSmoke(
     () => !ctx.state.ai.field.some((card) => card?.id === "sky-raider") &&
       ctx.state.player.field.some((card) => card?.id === "gale-mage") &&
@@ -8658,7 +8708,10 @@ async function runChainWeakenResolutionSmoke(ctx) {
   if (!audit.ok) {
     throw new Error(`弱化力场结算日志审计失败：${audit.issues.map((issue) => issue.message).join(" / ")}`);
   }
-  setSmokeStatus("passed", "chain-weaken-resolution");
+  if (shortLandscape && (ctx.state.ai.lp !== aiLpBefore - 150 || !attackResponseNotice.hidden)) {
+    throw new Error(`${smokeName}: the correct damage should replace the response notice at impact`);
+  }
+  setSmokeStatus("passed", smokeName);
 }
 
 async function runAiCounterChainSmoke(ctx) {
@@ -8906,10 +8959,10 @@ async function runTripleCounterChainSmoke(ctx) {
   await waitForSmoke(
     () => ctx.els.chainModal.classList.contains("show") &&
       ctx.els.chainText.textContent.includes("反击阵列") &&
-      ctx.els.chainStatus?.textContent.includes("将加入 CL1") &&
-      ctx.els.chainYes.textContent.includes("CL1") &&
+      ctx.els.chainStatus?.textContent.includes("已自动选中") &&
+      ctx.els.chainYes.textContent.includes("反击阵列") &&
       !ctx.els.chainYes.disabled,
-    `triple-counter-chain: first response opens. ${smokeDebug(ctx)}`,
+    () => `triple-counter-chain: first response opens. ${smokeDebug(ctx)}`,
     16000
   );
   clickSmokeElement(ctx.els.chainYes, "triple-counter-chain: activate chain one");
@@ -11541,6 +11594,8 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     "chain-trap-choice": runChainTrapChoiceSmoke,
     "chain-attack-reentry": runChainAttackReentrySmoke,
     "chain-weaken-resolution": runChainWeakenResolutionSmoke,
+    "short-landscape-trap-decline-basic": runShortLandscapeTrapDeclineSmoke,
+    "short-landscape-trap-resolution-basic": (ctx) => runChainWeakenResolutionSmoke(ctx, { shortLandscape: true }),
     "ai-counter-chain": runAiCounterChainSmoke,
     "player-counter-chain": runPlayerCounterChainSmoke,
     "mirror-destroy-no-damage-basic": runMirrorDestroyNoDamageBasicSmoke,

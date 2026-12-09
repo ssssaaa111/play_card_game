@@ -2,6 +2,7 @@ import { applyCardArt } from "./card-art.js";
 import { buildChainStackEntries, chainResolutionOrderText } from "./chain-view.js?v=20261102-multi-chain-1";
 import { canActivateTrapResponse } from "./response-state.js";
 import { buildTrapChoiceDisplay } from "./trap-choice-display.js";
+import { trapResponseEventText, trapResponsePreviewText } from "./traps.js?v=20261209-short-response-1";
 
 export function trapResponsePromptText(choice, traps = [], activationText = () => "") {
   if (!choice) return "";
@@ -32,6 +33,7 @@ export function buildTrapResponseView({
     return {
       visible: false,
       detailsText: "",
+      compactText: "",
       statusText: "",
       actionText: "发动陷阱",
       actionDisabled: false,
@@ -69,6 +71,10 @@ export function buildTrapResponseView({
   return {
     visible: true,
     detailsText: trapResponsePromptText(choice, traps, activationText),
+    compactText: [
+      trapResponseEventText(choice.eventName, choice.details, { compact: true }),
+      trapResponsePreviewText(selectedCard, choice.details)
+    ].filter(Boolean).join("\n"),
     statusText: selectedCard
       ? singleChoice
         ? `唯一可发动：${selectedCard.name} · 已自动选中`
@@ -93,8 +99,11 @@ function renderTrapChoices({
   onActivate
 }) {
   if (!root) return;
+  const scrollTop = root.scrollTop;
+  const focusedIndex = root.contains(document.activeElement) ? document.activeElement.dataset.trapChoiceIndex : null;
   root.replaceChildren();
   root.hidden = choices.length === 0;
+  let focus = null;
   choices.forEach((choice) => {
     const { card, trapIndex } = choice;
     const button = document.createElement("button");
@@ -143,7 +152,10 @@ function renderTrapChoices({
       onActivate(trapIndex);
     });
     root.appendChild(button);
+    if (button.dataset.trapChoiceIndex === focusedIndex) focus = button;
   });
+  root.scrollTop = scrollTop;
+  focus?.focus({ preventScroll: true });
 }
 
 function renderChainStack({
@@ -264,6 +276,7 @@ export function renderTrapResponsePanel({
   }
 
   if (elements.chainText) elements.chainText.textContent = view.detailsText;
+  if (elements.chainCompactText) elements.chainCompactText.textContent = view.compactText;
   if (elements.chainStatus) elements.chainStatus.textContent = view.statusText;
   if (elements.chainYes) {
     elements.chainYes.textContent = view.actionText;
@@ -287,6 +300,7 @@ export function renderTrapResponsePanel({
 }
 
 export function clearTrapResponsePanel(elements = {}) {
+  if (elements.chainCompactText) elements.chainCompactText.textContent = "";
   if (elements.chainChoices) {
     elements.chainChoices.replaceChildren();
     elements.chainChoices.hidden = true;

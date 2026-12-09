@@ -6013,6 +6013,16 @@ body:has(.phase-stage.is-active) .toast.show {
   margin: 0;
 }
 
+#chainModal .chain-context {
+  display: contents;
+}
+
+#chainModal #chainCompactText,
+#chainModal #chainTimer,
+#attackResponseNotice {
+  display: none;
+}
+
 #chainModal #chainText {
   grid-area: prompt;
   min-width: 0;
@@ -6103,6 +6113,173 @@ body:has(.phase-stage.is-active) .toast.show {
   #chainModal .chain-stack-art {
     width: 42px;
     height: 28px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 1040px) {
+  #chainModal {
+    padding: max(8px, var(--safe-area-top)) max(8px, var(--safe-area-right))
+      max(8px, var(--safe-area-bottom)) max(8px, var(--safe-area-left));
+  }
+
+  #chainModal .modal-box.chain {
+    width: min(720px, 100%);
+    height: clamp(142px, 54dvh, 218px);
+    max-height: 100%;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    grid-template-rows: minmax(0, 1fr) 42px;
+    grid-template-areas: "context choices" "actions actions";
+    gap: 7px;
+    padding: 8px;
+    overflow: hidden;
+  }
+
+  #chainModal .chain-context {
+    grid-area: context;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    gap: 4px;
+  }
+
+  #chainModal .chain-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    flex: none;
+    gap: 2px 6px;
+  }
+
+  #chainModal .chain-heading h2 {
+    margin: 0;
+    font-size: 16px;
+    line-height: 1.2;
+  }
+
+  #chainModal .chain-badge,
+  #chainModal #chainText {
+    display: none;
+  }
+
+  #chainModal #chainStatus {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: 10px;
+    line-height: 1.25;
+  }
+
+  #chainModal #chainTimer:not([hidden]) {
+    grid-area: 1 / 2;
+    display: block;
+    color: var(--gold);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  #chainModal #chainCompactText {
+    display: block;
+    min-height: 1.35em;
+    max-height: 4.05em;
+    margin: 0;
+    overflow: auto;
+    color: #cbd7e7;
+    font-size: 11px;
+    line-height: 1.35;
+    white-space: pre-line;
+  }
+
+  #chainModal .chain-stack,
+  #chainModal .chain-choices {
+    align-content: start;
+    overscroll-behavior: contain;
+    gap: 4px;
+  }
+
+  #chainModal .chain-stack-entry {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    min-height: 30px;
+    gap: 4px;
+    padding: 3px;
+  }
+
+  #chainModal .chain-stack-index {
+    min-height: 22px;
+  }
+
+  #chainModal .chain-stack-art {
+    display: none;
+  }
+
+  #chainModal .trap-choice-card {
+    grid-template-columns: 30px minmax(0, 1fr);
+    min-height: 44px;
+    gap: 5px;
+    padding: 4px;
+  }
+
+  #chainModal .trap-choice-art {
+    width: 30px;
+    height: 30px;
+  }
+
+  #chainModal .trap-choice-type {
+    display: none;
+  }
+
+  #chainModal .trap-choice-body {
+    gap: 2px;
+  }
+
+  #chainModal .trap-choice-title {
+    gap: 4px;
+  }
+
+  #chainModal .trap-choice-title strong {
+    font-size: 12px;
+  }
+
+  #chainModal .trap-choice-state {
+    min-width: 0;
+    padding: 2px 3px;
+    font-size: 9px;
+    white-space: nowrap;
+  }
+
+  #chainModal .trap-choice-effect {
+    font-size: 10px;
+    line-height: 1.2;
+  }
+
+  #chainModal .chain-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  #chainModal .chain-actions .btn {
+    min-width: 0;
+    min-height: 42px;
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+
+  #attackResponseNotice:not([hidden]) {
+    position: fixed;
+    z-index: 24;
+    top: calc(max(8px, var(--safe-area-top)) + 62px);
+    right: max(8px, var(--safe-area-right));
+    display: block;
+    width: calc(clamp(226px, 31vw, 300px) - 16px);
+    padding: 8px 10px;
+    border: 1px solid rgba(246, 189, 96, 0.45);
+    border-radius: 8px;
+    background: #141624;
+    color: #f7e7bf;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.35;
+    pointer-events: none;
   }
 }
 

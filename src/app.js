@@ -169,7 +169,7 @@ import {
 } from './phase-stage.js';
 import { spellDefinitions } from './spells.js';
 import { nextTimelineState } from './timeline.js';
-import { selectRedirectTarget, trapActivationText, trapCanResolve, trapConsumesAttack } from './traps.js';
+import { selectRedirectTarget, trapActivationText, trapCanResolve, trapConsumesAttack } from './traps.js?v=20261209-short-response-1';
 import {
   canActivateTrapResponse,
   createTrapResponse,
@@ -219,7 +219,7 @@ import {
   syncSetupControlValues
 } from './setup-renderer.js';
 import { renderCombatHud } from './hud-renderer.js';
-import { clearTrapResponsePanel, renderTrapResponsePanel } from './trap-response-renderer.js?v=20261202-chain-order-1';
+import { clearTrapResponsePanel, renderTrapResponsePanel } from './trap-response-renderer.js?v=20261209-short-response-1';
 import {
   ACTION_WINDOWS,
   PHASES,
@@ -342,6 +342,7 @@ const state = {
 };
 
 let pendingTrapChoiceResolver = null;
+let attackResponseNoticeTimer = null;
 let scenarioHintsVisible = false;
 let pendingAiReveal = null;
 let aiActionHistory = [];
@@ -357,7 +358,7 @@ let handOrderMode = "draw";
 let chainHistoryExpanded = false;
 let targetDetailReturn = null;
 const directActivationTracker = createDirectActivationTracker();
-const shortAttackViewport = window.matchMedia("(orientation: landscape) and (max-height: 520px) and (max-width: 1040px)");
+const shortLandscapeViewport = window.matchMedia("(orientation: landscape) and (max-height: 520px) and (max-width: 1040px)");
 const combatHudDamageStage = createCombatHudDamageStage();
 
 const els = {
@@ -559,11 +560,14 @@ const els = {
   zoomClose: document.querySelector("#zoomClose"),
   chainModal: document.querySelector("#chainModal"),
   chainText: document.querySelector("#chainText"),
+  chainCompactText: document.querySelector("#chainCompactText"),
+  chainTimer: document.querySelector("#chainTimer"),
   chainStack: document.querySelector("#chainStack"),
   chainChoices: document.querySelector("#chainChoices"),
   chainStatus: document.querySelector("#chainStatus"),
   chainYes: document.querySelector("#chainYes"),
-  chainNo: document.querySelector("#chainNo")
+  chainNo: document.querySelector("#chainNo"),
+  attackResponseNotice: document.querySelector("#attackResponseNotice")
 };
 
 const cardInspectorElements = bindCardInspector(document);
@@ -1172,6 +1176,7 @@ function currentMusicMode() {
 }
 
 function resetDuelResultState() {
+  clearAttackResponseNotice();
   state.gameOver = false;
   state.gameOverWinner = null;
   state.gameOverLosers = [];
@@ -2567,7 +2572,7 @@ async function quickAttackOnlyTarget(attackerIndex) {
   clearBattlePreview();
   showDetail(attacker);
   const targets = projectBattleFromUiState(state, "player", { attackerIndex }).attackActions;
-  if (targets.length > 1 || (shortAttackViewport.matches && targets.length === 1)) {
+  if (targets.length > 1 || (shortLandscapeViewport.matches && targets.length === 1)) {
     prepareSelectedMonsterAttack();
     return false;
   }
@@ -2953,7 +2958,7 @@ async function handleAiPanelAttack() {
 }
 
 async function handleAttackTarget(targetIndex) {
-  if (hasAttackConfirmation() || shortAttackViewport.matches) {
+  if (hasAttackConfirmation() || shortLandscapeViewport.matches) {
     const projection = projectBattleFromUiState(state, "player", { attackerIndex: state.selected.index });
     if (!projection.attackActions.some((action) => action.targetIndex === targetIndex)) {
       cue("请选择高亮的攻击目标。");
@@ -3632,14 +3637,37 @@ async function resolveEngineTrapChain(owner, rival, eventName, context, trapInde
   }
 
   playScenarioStoryBeats();
-  return { ...originalOutcome, activated: links.length };
+  return { ...originalOutcome, activated: links.length, resolved: true };
+}
+
+function clearAttackResponseNotice() {
+  window.clearTimeout(attackResponseNoticeTimer);
+  attackResponseNoticeTimer = null;
+  els.attackResponseNotice.hidden = true;
+  els.attackResponseNotice.textContent = "";
+}
+
+async function presentAttackResponseNotice(text, cancelled = false) {
+  clearAttackResponseNotice();
+  els.attackResponseNotice.hidden = false;
+  els.attackResponseNotice.textContent = `${text} · ${cancelled ? "攻击取消" : "攻击继续"}`;
+  if (cancelled) {
+    attackResponseNoticeTimer = window.setTimeout(clearAttackResponseNotice, 1500);
+    return;
+  }
+  // Give the response result a readable beat before the existing attack animation.
+  await sleep(600);
 }
 
 async function triggerTrap(owner, rival, eventName, context) {
   const result = { cancelled: false, blocked: false, consumesAttack: false, activated: 0 };
   if (state.gameOver) return result;
+  const runId = duelRunId;
   const engineResponse = Boolean(context?.engineResponse);
   const choice = await chooseTrapIndex(owner, rival, eventName, context);
+  if (runId !== duelRunId) return result;
+  const showAttackResponse = shortLandscapeViewport.matches && owner.owner === "player" &&
+    (eventName === "attack" || eventName === "direct");
   if (!choice) {
     state.ruleCheckIssue = "Trap response choice did not resolve.";
     addLog(`规则引擎拒绝陷阱响应：${state.ruleCheckIssue}`);
@@ -3652,9 +3680,13 @@ async function triggerTrap(owner, rival, eventName, context) {
     if (engineResponse && !closeTrapResponseWindow(owner.owner, choice.declined ? "declined" : "no-legal-trap")) {
       result.cancelled = true;
     }
+    if (showAttackResponse && choice.declined && !result.cancelled) {
+      await presentAttackResponseNotice("已放弃响应");
+    }
     return result;
   }
 
+  const trap = owner.traps[choice.trapIndex];
   let outcome = { cancelled: false, blocked: false, consumesAttack: false };
   try {
     outcome = engineResponse
@@ -3667,11 +3699,16 @@ async function triggerTrap(owner, rival, eventName, context) {
     console.error(error);
     return result;
   }
+  if (runId !== duelRunId) return result;
   result.activated = outcome.activated || 1;
   result.cancelled = Boolean(outcome.cancelled);
   result.blocked = Boolean(outcome.blocked);
   result.consumesAttack = Boolean(outcome.consumesAttack);
   checkGameOver();
+  if (showAttackResponse && outcome.resolved && trap && !state.gameOver) {
+    const effect = outcome.negated ? "效果被无效" : "效果已结算";
+    await presentAttackResponseNotice(`${trap.name} · ${effect}`, result.cancelled);
+  }
   return result;
 }
 
@@ -4222,6 +4259,7 @@ async function attack(owner, rival, attackerIndex, targetIndex, options = {}) {
     attackOptions
   );
   if (!declarationEvents) return false;
+  clearAttackResponseNotice();
   const attackEvent = declarationEvents.find((event) => event.type === "ATTACK_DECLARED");
   if (attackEvent) {
     attackContext.targetEffectId = attackEvent.id;
@@ -4303,6 +4341,7 @@ async function attack(owner, rival, attackerIndex, targetIndex, options = {}) {
   let battleEvents = [];
   const commitImpact = () => {
     if (runId !== duelRunId) return null;
+    clearAttackResponseNotice();
     battleEvents = resolveBattleWithEngine(owner, rival, attackerIndex, resolvedTargetIndex, {
       declarationEventId: attackContext.targetEffectId
     });
@@ -4511,6 +4550,7 @@ function promptTrapChoice(candidates, eventName, details = {}) {
     actionWindow: state.actionWindow,
     actionWindowReason: state.actionWindowReason
   };
+  clearAttackResponseNotice();
   clearPlayerIdleTimers();
   setActionWindow(ACTION_WINDOWS.response, { reason: `trap-choice:${eventName}` });
   state.pendingTrapChoice = createTrapResponse({
@@ -4856,7 +4896,7 @@ function prepareSelectedMonsterAttack({ targetIndex = null } = {}) {
   const projection = projectBattleFromUiState(state, "player", { attackerIndex });
   clearBattlePreview();
   state.attackIntentIndex = attackerIndex;
-  state.attackRequiresConfirmation = shortAttackViewport.matches;
+  state.attackRequiresConfirmation = shortLandscapeViewport.matches;
   if (state.attackRequiresConfirmation) {
     state.attackPreviewTargetIndex = targetIndex ?? (projection.attackActions.length === 1 ? projection.attackActions[0].targetIndex : null);
   }
@@ -5779,6 +5819,8 @@ function clearPlayerIdleTimers() {
   if (els.timerText) {
     els.timerText.textContent = "";
   }
+  els.chainTimer.hidden = true;
+  els.chainTimer.textContent = "";
   if (els.timerProgress) {
     els.timerProgress.classList.remove("active");
   }
@@ -5820,6 +5862,10 @@ function resetPlayerIdleCountdown() {
     const leftMs = Math.max(0, state.actionDeadline - Date.now());
     const left = Math.max(0, Math.ceil(leftMs / 1000));
     els.timerText.textContent = timerTextForActionWindow(left);
+    if (state.actionWindow === ACTION_WINDOWS.response) {
+      els.chainTimer.hidden = left === 0;
+      els.chainTimer.textContent = `${left}s`;
+    }
     if (els.timerProgressFill) {
       els.timerProgressFill.style.width = `${Math.max(0, Math.min(100, (leftMs / totalMs) * 100))}%`;
     }
@@ -5929,7 +5975,7 @@ function currentMonsterSelectionHint() {
       : "点选高亮目标查看预计伤害。";
   }
   if (!hasSelectedAttackIntent()) {
-    if (shortAttackViewport.matches) return `已选择「${card.name}」：点“攻击”或高亮目标查看预览。`;
+    if (shortLandscapeViewport.matches) return `已选择「${card.name}」：点“攻击”或高亮目标查看预览。`;
     return `已选择「${card.name}」：点“攻击”进入选目标模式，也可直接点红色目标快捷攻击，或切换表示。`;
   }
   const projection = projectBattleFromUiState(state, "player", { attackerIndex });

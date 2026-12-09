@@ -1086,7 +1086,7 @@ test("browser smoke runner covers key click regressions", () => {
   assert.match(smoke, /setSmokeStatus\("passed", "chain-trap-choice"\)/);
   assert.match(smoke, /setSmokeStatus\("passed", "chain-attack-reentry"\)/);
   assert.match(smoke, /setSmokeStatus\("passed", "game-over-event"\)/);
-  assert.match(smoke, /setSmokeStatus\("passed", "chain-weaken-resolution"\)/);
+  assert.match(smoke, /async function runChainWeakenResolutionSmoke\(ctx,[\s\S]*?"chain-weaken-resolution"[\s\S]*?setSmokeStatus\("passed", smokeName\)/);
   assert.match(smoke, /setSmokeStatus\("passed", "ai-counter-chain"\)/);
   assert.match(smoke, /setSmokeStatus\("passed", "player-counter-chain"\)/);
   assert.match(smoke, /async function runResponseWindowResumeBasicSmoke\(ctx\)[\s\S]*?setSmokeStatus\("passed", smokeName\);\r?\n}/);
@@ -1376,7 +1376,7 @@ test("app uses extracted trap metadata", () => {
   const trapEnd = app.indexOf("async function attack", trapStart);
   const resolveTrapCardSource = app.slice(trapStart, trapEnd);
 
-  assert.match(app, /from '\.\/traps\.js'/);
+  assert.match(app, /from '\.\/traps\.js(?:\?v=[^'\s]+)?'/);
   assert.match(app, /dispatchActivateTrapFromUiState/);
   assert.match(app, /canDispatchTrapFromUiState/);
   assert.match(app, /activationText: trapActivationText/);
