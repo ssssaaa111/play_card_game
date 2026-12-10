@@ -9,6 +9,7 @@ export function buildDuelControlsView({
   setupModalOpen = false,
   actions = {},
   canUseTurnControls = false,
+  turnStatus = "",
   canAct = false,
   pendingTarget = null,
   pendingFusion = null,
@@ -20,6 +21,7 @@ export function buildDuelControlsView({
   targetSelectionStatus = null,
   fusionStatus = null,
   selectionPrompt = "",
+  selectionCompactText = "",
   confirmLabel = "确认",
   selectionMode = "",
   placementKind = "",
@@ -30,6 +32,8 @@ export function buildDuelControlsView({
   selectedPlayerMonsterCanAttack = false,
   selectedPlayerMonsterAttackReason = "",
   selectedPlayerMonsterAttackIntent = false,
+  attackConfirmation = false,
+  attackTargetChosen = false,
   selectedPlayerMonsterCanChangeMode = selectedPlayerMonster,
   selectedPlayerMonsterModeReason = "",
   focusedCard = null,
@@ -44,7 +48,7 @@ export function buildDuelControlsView({
   const hasFusion = pending(pendingFusion);
   const hasTribute = pending(pendingTribute);
   const hasPendingSelection = hasTarget || hasFusion || hasTribute;
-  const selectionBlocksTurn = hasPendingSelection;
+  const turnControlsDisabled = !canUseTurnControls || hasPendingSelection;
   const currentConfirmLabel = hasTarget
     ? targetSelectionStatus?.confirmLabel || "确认发动"
     : confirmLabel;
@@ -54,20 +58,29 @@ export function buildDuelControlsView({
   const cancelLabel = singleTarget || singleChoice ? "取消" : hasTarget ? "取消目标" : "取消选择";
   const showChoiceActions = canAct && (hasPendingSelection || selectedHandReady);
   const selectedMonsterInDefense = selectedPlayerMonsterMode === "defense";
-  const attackDisabled = hasPendingSelection || !canAct || !selectedPlayerMonsterCanAttack;
-  const attackTitle = selectedPlayerMonsterAttackIntent
+  const attackDisabled = hasPendingSelection || !canAct || !selectedPlayerMonsterCanAttack || (attackConfirmation && !attackTargetChosen);
+  const attackTitle = attackConfirmation
+    ? attackTargetChosen ? "按当前目标确认攻击" : "请先点选攻击目标"
+    : selectedPlayerMonsterAttackIntent
     ? "正在选择攻击目标"
     : selectedPlayerMonsterAttackReason || "选择攻击目标";
-  const attackText = attackDisabled
+  const attackText = attackConfirmation ? "确认攻击" : attackDisabled
     ? (selectedMonsterInDefense ? "守备中" : "不可攻击")
     : selectedPlayerMonsterAttackIntent ? "选目标中" : "攻击";
   const modeDisabled = hasPendingSelection || !canAct || phase !== "main" || !selectedPlayerMonsterCanChangeMode;
   const modeTitle = selectedPlayerMonsterModeReason || "切换所选怪兽的攻击／守备表示";
   const modeActionText = selectedMonsterInDefense ? "转攻击" : "转守备";
   let choiceText = "";
+  let compactChoiceText = selectionCompactText;
 
   if (hasTarget) {
     choiceText = targetSelectionStatus?.text || targetPrompt;
+    compactChoiceText = "";
+    if (pendingTarget.effect !== "splitToken") {
+      compactChoiceText = targetSelectionStatus?.complete
+        ? `${pendingTarget.cardName} → ${targetSelectionStatus.selectedName}`
+        : `${pendingTarget.cardName} · ${targetSelectionStatus?.legalCount ?? 0} 个可选`;
+    }
   } else if (hasFusion) {
     const fusionName = pendingFusion?.cardName || selectedHandName;
     choiceText = selectionPrompt || (fusionStatus?.needsResult
@@ -91,13 +104,14 @@ export function buildDuelControlsView({
       text: paused ? "继续" : "暂停"
     },
     skipAttack: {
-      disabled: !canUseTurnControls || selectionBlocksTurn || !actions.attack,
-      title: "放弃本回合剩余攻击机会"
+      disabled: turnControlsDisabled || !actions.attack,
+      title: turnControlsDisabled ? turnStatus || "放弃本回合剩余攻击机会"
+        : actions.attack ? "放弃本回合剩余攻击机会" : "没有可跳过的攻击"
     },
     endTurn: {
-      disabled: !canUseTurnControls || selectionBlocksTurn,
+      disabled: turnControlsDisabled,
       text: "结束回合",
-      title: "结束你的回合"
+      title: turnControlsDisabled ? turnStatus || "结束你的回合" : "结束你的回合"
     },
     sound: {
       text: soundOn ? "音效 开" : "音效 关",
@@ -126,6 +140,7 @@ export function buildDuelControlsView({
     choice: {
       hidden: !showChoiceActions,
       text: choiceText,
+      compactText: compactChoiceText,
       confirmText: currentConfirmLabel,
       confirmDisabled: hasTarget ? !targetSelectionStatus?.complete : !selectedHandReady,
       cancelText: cancelLabel,
@@ -148,7 +163,10 @@ export function buildDuelControlsView({
     fieldAction: {
       hidden: !selectedPlayerMonster || hasPendingSelection,
       name: selectedPlayerMonsterName || "所选怪兽",
-      status: selectedPlayerMonsterAttackIntent
+      confirmation: attackConfirmation,
+      status: attackConfirmation && attackTargetChosen
+        ? "目标已选 · 可确认攻击"
+        : selectedPlayerMonsterAttackIntent
         ? "请选择高亮目标"
         : selectedPlayerMonsterCanAttack
           ? "可攻击 · 选择目标"
@@ -214,6 +232,12 @@ export function renderDuelControls(elements, view) {
       elements.choiceCancelBtn.textContent = view.choice.cancelText;
       elements.choiceCancelBtn.disabled = view.choice.cancelDisabled;
     }
+    if (elements.compactChoiceText) {
+      elements.compactChoiceText.hidden = view.choice.hidden || !view.choice.compactText;
+      if (elements.compactChoiceText.textContent !== view.choice.compactText) {
+        elements.compactChoiceText.textContent = view.choice.compactText;
+      }
+    }
     elements.choiceActions.classList.toggle("fusion-choice", view.choice.fusion);
     elements.choiceActions.classList.toggle("material-choice", view.choice.material);
     elements.choiceActions.classList.toggle("target-choice", view.choice.target);
@@ -244,12 +268,14 @@ export function renderDuelControls(elements, view) {
   }
   if (elements.fieldActionBar) {
     elements.fieldActionBar.hidden = view.fieldAction.hidden;
+    elements.fieldActionBar.dataset.attackConfirmation = String(view.fieldAction.confirmation);
     elements.fieldActionName.textContent = view.fieldAction.name;
     elements.fieldActionStatus.textContent = view.fieldAction.status;
     elements.fieldAttackBtn.disabled = view.fieldAction.attack.disabled;
     elements.fieldAttackBtn.title = view.fieldAction.attack.title;
     elements.fieldAttackBtn.classList.toggle("is-active", view.fieldAction.attack.active);
-    elements.fieldAttackBtn.setAttribute("aria-pressed", String(view.fieldAction.attack.active));
+    if (view.fieldAction.confirmation) elements.fieldAttackBtn.removeAttribute("aria-pressed");
+    else elements.fieldAttackBtn.setAttribute("aria-pressed", String(view.fieldAction.attack.active));
     elements.fieldAttackLabel.textContent = view.fieldAction.attack.text;
     if (elements.fieldCancelLabel) elements.fieldCancelLabel.textContent = view.fieldAction.cancelText;
     elements.fieldDetailBtn.disabled = view.fieldAction.detailDisabled;

@@ -1,4 +1,5 @@
 import { totalAtk, totalDef } from "./rules.js";
+import { onlineChainResolutionCue } from "./online-duel-ui.js?v=20261202-spectator-chain-1";
 
 const phases = { draw: "抽卡阶段", main: "主要阶段", battle: "战斗阶段", end: "结束阶段" };
 export const spectatorName = (view, id) => view?.seats?.find((seat) => seat.seatId === id)?.name || id || "玩家";
@@ -21,6 +22,26 @@ export function spectatorStatus(view, now = Date.now()) {
 export function spectatorCard(card) {
   if (!card || card.hidden) return null;
   return { ...card, atkText: totalAtk(card), defText: totalDef(card), modeText: card.type === "monster" ? card.mode === "defense" ? "守备" : "攻击" : card.type === "trap" ? "陷阱" : "魔法" };
+}
+
+export function spectatorChain(view) {
+  const active = (view?.machine?.chain || []).filter(link => link.committed && link.card && !link.card.hidden).reverse();
+  if (active.length) return {
+    title: `正在连锁 · 已发动 ${active.length} 段`,
+    order: `如不再连锁：${active.map(link => `CL${link.linkId}`).join(" → ")}`,
+    outcome: "",
+    links: active.map(link => ({ chainIndex: link.linkId, name: link.card.name, ownerLabel: spectatorName(view, link.playerId),
+      status: "pending", statusLabel: "待结算" }))
+  };
+  const completed = onlineChainResolutionCue(view, view?.lastChainEvents);
+  if (!completed) return null;
+  return {
+    title: `最近一次结算 · ${completed.linkCount} 段`,
+    order: `结算顺序：${completed.resolutionOrder}`,
+    outcome: completed.outcome,
+    links: completed.links.map(link => ({ ...link, statusLabel: link.negatedByChainIndex
+      ? `被 CL${link.negatedByChainIndex} 无效` : link.statusLabel }))
+  };
 }
 
 export function spectatorTimeline(view) {

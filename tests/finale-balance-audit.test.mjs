@@ -1,11 +1,189 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { createDuelist } from "../src/deck.js";
+import { buildEngineStateFromUiState } from "../src/engine-adapter.js";
+import { GameEngine, Phase } from "../src/game-engine.js";
+import { buildScenarioState } from "../src/scenario-state.js";
 import {
   analyzeFinaleBalance,
+  auditAscensionStarProgress,
+  compareAscensionRebuildRuns,
+  summarizeAscensionDuel,
+  summarizeAscensionLateRuns,
+  summarizeAscensionRuns,
   summarizeFinalePressureSamples,
   simulateFinaleDeployment
 } from "../src/finale-balance-audit.js";
+
+test("Star audit separates too few tributes, a spent normal summon and an extra summon window", () => {
+  const setup = buildScenarioState({
+    playerDeck: [],
+    aiDeck: [],
+    aiField: ["trio-moon-warden", "iron-guardian", "nova-squire"],
+    aiHand: ["trio-star-herald", "ember-drake", "twin-summon"]
+  });
+  const initial = buildEngineStateFromUiState({
+    player: { ...createDuelist("player"), ...setup.player },
+    ai: { ...createDuelist("ai"), ...setup.ai },
+    turn: "ai",
+    phase: Phase.main
+  });
+  const [star, drake, doubleSummon] = initial.players.ai.hand;
+  const [, guardian, squire] = initial.players.ai.monsterZone;
+  const engine = new GameEngine(initial);
+  engine.dispatch({ type: "SUMMON_MONSTER", playerId: "ai", cardId: drake, index: 3 });
+  engine.dispatch({ type: "ACTIVATE_CARD", playerId: "ai", cardId: doubleSummon });
+  engine.dispatch({ type: "SUMMON_MONSTER", playerId: "ai", cardId: star, index: 1, tributeCardIds: [guardian, squire, drake] });
+
+  const report = auditAscensionStarProgress(initial, engine.getState().events);
+  const samples = report.turns[0].samples;
+  assert.deepEqual(samples.map(({ status }) => status), ["insufficient-tributes", "no-summon-left", "legal"]);
+  assert.deepEqual(samples.map(({ tributeCandidates }) => tributeCandidates.length), [2, 3, 3]);
+  assert.deepEqual(samples.map(({ normalSummonAvailable }) => normalSummonAvailable), [true, false, false]);
+  assert.deepEqual(samples.map(({ extraSummons }) => extraSummons), [0, 0, 1]);
+  assert.equal(report.firstStarInHand.eventId, null);
+  assert.equal(report.starSummonedAiTurn, report.moonAiTurn);
+});
+
+test("ascension audit separates actual tributes, opening disruption and gods absent at game end", () => {
+  const sun = "trio-sun-judicator";
+  const moon = "trio-moon-warden";
+  const cards = {
+    sun: { templateId: sun, type: "monster", ownerId: "ai" },
+    moon: { templateId: moon, type: "monster", ownerId: "ai" },
+    pawn: { templateId: "nova-squire", type: "monster", ownerId: "ai" },
+    runner: { templateId: "spark-runner", type: "monster", ownerId: "player" }
+  };
+  const events = [
+    { type: "CARD_DESTROYED", playerId: "ai", cardId: "pawn", sourceCardId: "runner" },
+    { type: "CARDS_DRAWN", playerId: "ai", count: 5 },
+    { type: "TURN_STARTED", playerId: "ai" },
+    { type: "CARD_TRIBUTED", playerId: "ai", cardTemplateId: "iron-guardian", tributeKind: "normal", summonCardId: "sun" },
+    { type: "CARD_TRIBUTED", playerId: "ai", cardTemplateId: "spark-split-token", tributeKind: "token", summonCardId: "sun" },
+    { type: "CARD_TRIBUTED", playerId: "ai", cardTemplateId: "flare-gale-archon", tributeKind: "fusion", summonCardId: "sun" },
+    { type: "MONSTER_SUMMONED", playerId: "ai", cardId: "sun", summonType: "tribute" },
+    { type: "MONSTER_SUMMONED", playerId: "ai", cardId: "moon", summonType: "special" },
+    { type: "CARD_ACTIVATED", playerId: "ai", cardType: "trap" },
+    { type: "TURN_STARTED", playerId: "player" },
+    { type: "CARD_DESTROYED", playerId: "ai", cardId: "sun", sourceCardId: "runner" },
+    { type: "GAME_OVER_DECLARED", winnerId: "player", reason: "lp-zero" }
+  ];
+  const duel = summarizeAscensionDuel(events, cards);
+  assert.equal(duel.turns, 3);
+  assert.equal(duel.aiTurns, 1);
+  assert.equal(duel.aiCardsDrawn, 5);
+  assert.equal(duel.openingTributeBodiesDestroyed, 1);
+  assert.equal(duel.godsDestroyed, 1);
+  assert.equal(duel.aiTrapActivations, 1);
+  assert.equal(duel.deployments.length, 1);
+  assert.equal(duel.deployments[0].aiTurn, 1);
+
+  const summary = summarizeAscensionRuns([duel, { ...duel, winner: "ai", deployments: [] }]);
+  assert.equal(summary.playerWinRate, 0.5);
+  assert.equal(summary.averageTurns, 3);
+  assert.deepEqual(summary.tributeKinds, { normal: 1, token: 1, fusion: 1 });
+  assert.deepEqual(summary.gods[sun], { games: 1, rate: 0.5, averageFirstAiTurn: 1 });
+  assert.deepEqual(summary.gods[moon], { games: 0, rate: 0, averageFirstAiTurn: null });
+});
+
+test("rebuild audit attributes removals after Moon and identifies a draw from the original shuffled tail", () => {
+  const cards = {
+    moon: { templateId: "trio-moon-warden", type: "monster", ownerId: "ai" },
+    star: { templateId: "trio-star-herald", type: "monster", ownerId: "ai" },
+    runner: { templateId: "spark-runner", type: "monster", ownerId: "player" },
+    novice: { templateId: "nova-squire", type: "monster", ownerId: "ai" }
+  };
+  const report = summarizeAscensionDuel([
+    { type: "TURN_STARTED", playerId: "ai" },
+    { type: "CARDS_DRAWN", playerId: "ai", cardIds: ["returned"], count: 13 },
+    { type: "MONSTER_SUMMONED", playerId: "ai", cardId: "moon", summonType: "tribute" },
+    { type: "CARD_CREATED", cardId: "token", card: { templateId: "spark-fragment-token", type: "monster", ownerId: "ai" } },
+    { type: "CARD_DESTROYED", playerId: "ai", cardId: "token", sourceCardId: "runner" },
+    { type: "TURN_STARTED", playerId: "ai" },
+    { type: "CARDS_DRAWN", playerId: "ai", cardIds: ["original-tail"], count: 1 },
+    { type: "MONSTER_SUMMONED", playerId: "ai", cardId: "star", summonType: "tribute" },
+    { type: "CARD_DESTROYED", playerId: "ai", cardId: "novice", sourceCardId: "runner" }
+  ], cards, { tailCardIds: new Set(["original-tail"]) });
+
+  assert.equal(report.aiCardsDrawn, 14);
+  assert.equal(report.firstTailDrawAiTurn, 2);
+  assert.deepEqual(report.rebuildBodiesDestroyed, [{ cardId: "spark-fragment-token", aiTurnsElapsed: 1 }]);
+});
+
+test("late audit distinguishes matching copies, a distinct hand overlap and resolved convergence", () => {
+  const setup = buildScenarioState({
+    playerDeck: [],
+    aiDeck: ["trio-star-herald"],
+    aiField: ["iron-guardian", "nova-squire", "void-hound"],
+    aiHand: ["trio-moon-warden", "trio-moon-warden"]
+  });
+  const initial = buildEngineStateFromUiState({
+    player: { ...createDuelist("player"), ...setup.player },
+    ai: { ...createDuelist("ai"), ...setup.ai },
+    turn: "ai",
+    phase: Phase.draw
+  });
+  const [moon] = initial.players.ai.hand;
+  const [star] = initial.players.ai.deck;
+  const tailCardIds = new Set([star]);
+  const engine = new GameEngine(initial);
+  engine.dispatch({ type: "RESOLVE_TURN_DRAW", playerId: "ai" });
+  const drawEvents = engine.getState().events;
+  const beforeSummon = auditAscensionStarProgress(initial, drawEvents, { tailCardIds });
+  assert.deepEqual(beforeSummon.lateConvergence.firstOverlap.gods, ["trio-moon-warden", "trio-star-herald"]);
+  assert.equal(beforeSummon.lateConvergence.firstOverlap.eventId, drawEvents.find(({ type }) => type === "CARDS_DRAWN").id);
+  assert.equal(beforeSummon.lateConvergence.firstLegalSummon, null);
+  assert.equal(summarizeAscensionDuel(drawEvents, initial.cards, { tailCardIds }).convergences, 0);
+
+  engine.dispatch({ type: "SUMMON_MONSTER", playerId: "ai", cardId: moon, index: 0, tributeCardIds: initial.players.ai.monsterZone });
+  const events = engine.getState().events;
+  const starProgress = auditAscensionStarProgress(initial, events, { tailCardIds });
+  const duel = summarizeAscensionDuel(events, initial.cards, { tailCardIds });
+  assert.equal(starProgress.lateConvergence.firstLegalSummon.sourceGod, "trio-moon-warden");
+  assert.equal(starProgress.starSummonedAiTurn, null);
+  assert.deepEqual(duel.convergenceEvents, [{
+    aiTurn: 0,
+    afterTailDraw: true,
+    sourceGod: "trio-moon-warden",
+    joinedGods: ["trio-star-herald"]
+  }]);
+  assert.equal(summarizeAscensionDuel(events, initial.cards).convergenceEvents[0].afterTailDraw, false);
+
+  const summary = summarizeAscensionLateRuns([
+    { ...duel, starProgress, turns: 19, winner: "ai" },
+    { ...summarizeAscensionDuel(drawEvents, initial.cards, { tailCardIds }), starProgress: beforeSummon, turns: 41 }
+  ]);
+  assert.deepEqual(summary, {
+    games: 2,
+    completedGames: 1,
+    averageCompletedTurns: 19,
+    averageObservedTurns: 30,
+    starDebuts: 1,
+    starDebutRate: 0.5,
+    independentStarDebuts: 0,
+    reachedTail: 2,
+    tailHandOverlap: 2,
+    tailLegalSummon: 1,
+    tailConvergenceGames: 1,
+    preTailConvergenceGames: 0
+  });
+});
+
+test("rebuild comparison reports an exact delay only for matching checkpoints and observed Star deployments", () => {
+  const checkpoint = { aiTurns: 4, player: { lp: 2400 }, ai: { lp: 5300 } };
+  const hold = { seed: 20, rebuildCheckpoint: checkpoint, rebuildBodiesDestroyed: [], deployments: [{ god: "trio-star-herald", aiTurn: 7 }] };
+  const attack = {
+    ...hold,
+    aiTurns: 9,
+    rebuildBodiesDestroyed: [{ cardId: "nova-squire" }],
+    deployments: [{ god: "trio-star-herald", aiTurn: 9 }]
+  };
+  assert.equal(compareAscensionRebuildRuns(attack, hold).exactDelay, 2);
+  assert.equal(compareAscensionRebuildRuns({ ...attack, rebuildCheckpoint: null }, hold).exactDelay, null);
+  assert.equal(compareAscensionRebuildRuns({ ...attack, deployments: [], rebuildStop: "observation-limit" }, hold).minimumDelay, 3);
+  assert.equal(compareAscensionRebuildRuns({ ...attack, deployments: [], rebuildStop: "game-over" }, hold).minimumDelay, null);
+});
 
 test("finale pressure metrics distinguish effective attacks, trap exchanges, and censored survival", () => {
   const cards = {

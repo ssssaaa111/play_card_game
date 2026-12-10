@@ -1,15 +1,16 @@
 import { OnlineDuelClient } from "./online-duel-client.js?v=20261114-network-recovery-1";
 import { installOnlineLifecycle } from "./online-lifecycle.js?v=20261114-network-recovery-1";
-import { installPublicReport } from "./public-report.js?v=20261114-network-recovery-1";
+import { installPublicReport } from "./public-report.js?v=20261203-export-retry-1";
 import { OnlineAuthClient } from "./online-auth-client.js?v=20261114-network-recovery-1";
 import { monsterAssets } from "./data.js";
-import { spectatorCard, spectatorName, spectatorStatus, spectatorTimeline } from "./spectator-ui.js?v=20261107-spectator-1";
+import { spectatorCard, spectatorChain, spectatorName, spectatorStatus, spectatorTimeline } from "./spectator-ui.js?v=20261202-spectator-chain-1";
 
 const el = Object.fromEntries([...document.querySelectorAll("[id]")].map((element) => [element.id, element]));
 const client = new OnlineDuelClient();
 const publicReport = installPublicReport(client);
 const auth = new OnlineAuthClient();
 let watching = "", pending = false, retries = 0, reconnectTimer = null;
+let renderedRoom = "";
 const url = new URL(location.href);
 el.watchCode.value = url.searchParams.get("room") || "";
 const lobbyUrl = new URL("online.html", location.href);
@@ -56,44 +57,109 @@ function zone(cards, label, support = false) {
   }
   return root;
 }
+
+function renderChain(view) {
+  const chain = spectatorChain(view);
+  el.watchChainPanel.hidden = !chain;
+  el.watchChain.textContent = chain?.title || "暂无未结算连锁";
+  el.watchChainOrder.textContent = chain?.order || "";
+  el.watchChainOutcome.textContent = chain?.outcome || "";
+  el.watchChainOutcome.hidden = !chain?.outcome;
+  el.watchChainLinks.replaceChildren(...(chain?.links || []).map(link => {
+    const row = text("li", "", "watch-chain-link");
+    row.dataset.chainIndex = link.chainIndex;
+    row.dataset.state = link.status;
+    row.append(text("span", `CL${link.chainIndex}`, "watch-chain-number"), text("strong", link.name),
+      text("span", `${link.ownerLabel} · ${link.statusLabel}`, "watch-chain-state"));
+    return row;
+  }));
+}
+
+function spectatorPlayer(id) {
+  let panel = el.watchPlayers.querySelector(`[data-seat="${id}"]`);
+  if (panel) return panel;
+  panel = document.createElement("section"); panel.className = "watch-player"; panel.dataset.seat = id;
+  const pile = document.createElement("details");
+  pile.append(document.createElement("summary"), text("div", "", "watch-public-pile"));
+  panel.append(document.createElement("div"), pile);
+  el.watchPlayers.append(panel);
+  return panel;
+}
+
+function renderPublicPile(pile, player) {
+  const [summary, list] = pile.children;
+  pile.hidden = !player;
+  if (!player) return;
+  summary.textContent = `公开墓地 ${player.grave.length} 张 · 除外 ${player.banished.length} 张`;
+  const previous = [...list.children];
+  const byCard = new Map(previous.map(button => [button.dataset.cardId, button]));
+  const buttons = [...player.grave, ...player.banished].map(card => {
+    const button = byCard.get(card.id) || document.createElement("button");
+    button.type = "button";
+    button.dataset.cardId = card.id;
+    button.textContent = card.name;
+    button.onclick = () => detail(card);
+    return button;
+  });
+  if (buttons.length === previous.length && buttons.every((button, index) => button === previous[index])) return;
+  const focused = list.contains(document.activeElement) ? document.activeElement : null;
+  list.replaceChildren(...buttons);
+  if (focused) (focused.isConnected ? focused : summary).focus({ preventScroll: true });
+}
+
+function graveReadingPosition() {
+  if (document.querySelector("dialog[open]")) return null;
+  const visible = element => {
+    const box = element.getBoundingClientRect();
+    return box.bottom > 0 && box.top < window.innerHeight;
+  };
+  const entries = [...el.watchPlayers.querySelectorAll("details[open] :is(summary, button)")];
+  const focus = document.activeElement;
+  const anchor = entries.includes(focus) && visible(focus) ? focus : entries.find(visible);
+  return anchor ? { anchor, top: anchor.getBoundingClientRect().top, summary: anchor.closest("details").firstElementChild } : null;
+}
+
 function render(view) {
   if (view?.viewerRole !== "spectator") return;
+  if (view.roomCode !== renderedRoom) {
+    el.watchPlayers.replaceChildren();
+    renderedRoom = view.roomCode;
+  }
+  const reading = graveReadingPosition();
   el.watchBoard.hidden = false; el.watchStale.hidden = true;
   el.watchPhase.textContent = spectatorStatus(view);
   const first = spectatorName(view, "p1"), second = spectatorName(view, "p2");
   el.watchSeries.textContent = `房间 ${view.roomCode} · 第 ${view.duelNumber || 1} 局 · ${first} ${view.series?.wins?.p1 || 0} : ${view.series?.wins?.p2 || 0} ${second} · ${view.spectators?.count || 0} 位观众`;
-  el.watchPlayers.replaceChildren();
   for (const id of ["p2", "p1"]) {
     const player = view.players?.[id];
-    const panel = document.createElement("section"); panel.className = "watch-player"; panel.dataset.seat = id;
+    const panel = spectatorPlayer(id);
+    const [field, pile] = panel.children;
     panel.dataset.turn = String(view.status === "playing" && view.turn?.playerId === id);
     const heading = document.createElement("header"); heading.className = "watch-player-head";
     const seat = view.seats.find((seat) => seat.seatId === id);
     heading.append(text("h2", `${id === "p1" ? "1P" : "2P"} · ${spectatorName(view, id)}`));
     if (player) heading.append(text("span", `${player.lp} LP`, "watch-lp"));
-    panel.append(heading);
+    field.replaceChildren(heading);
     const info = document.createElement("div"); info.className = "watch-player-info";
     info.append(text("span", seat?.connected ? "在线" : "已断线"));
     if (view.status === "playing" && view.turn?.playerId === id) info.append(text("span", "当前回合"));
     if (player) {
       info.append(text("span", `手牌 ${player.handCount} 张（隐藏）`), text("span", `牌库 ${player.deckCount} 张`));
-      panel.append(info, zone(player.monsterZone, `${spectatorName(view, id)}怪兽区`), zone(player.spellTrapZone, `${spectatorName(view, id)}魔陷区`, true));
-      const pile = document.createElement("details"); pile.append(text("summary", `公开墓地 ${player.grave.length} 张 · 除外 ${player.banished.length} 张`));
-      const list = document.createElement("div"); list.className = "watch-public-pile";
-      for (const card of [...player.grave, ...player.banished]) {
-        const item = text("button", card.name); item.type = "button"; item.addEventListener("click", () => detail(card)); list.append(item);
-      }
-      pile.append(list); panel.append(pile);
-    } else panel.append(text("p", seat?.ready ? "已准备" : "未准备"));
-    el.watchPlayers.append(panel);
+      field.append(info, zone(player.monsterZone, `${spectatorName(view, id)}怪兽区`), zone(player.spellTrapZone, `${spectatorName(view, id)}魔陷区`, true));
+    } else field.append(text("p", seat?.ready ? "已准备" : "未准备"));
+    renderPublicPile(pile, player);
   }
-  const chain = view.machine?.chain || [];
-  el.watchChain.textContent = chain.length ? chain.map((link) => `CL${link.linkId} · ${spectatorName(view, link.playerId)} · ${link.card?.name || "等待公开"}`).join(" → ") : "暂无未结算连锁";
+  renderChain(view);
   el.watchEvents.replaceChildren(...spectatorTimeline(view).map((entry) => text("li", entry.text)));
   if (!el.watchEvents.children.length) el.watchEvents.append(text("li", "等待第一步公开行动"));
+  if (reading) {
+    const anchor = reading.anchor.isConnected ? reading.anchor : reading.summary;
+    if (!anchor.closest("[hidden]")) window.scrollBy({ top: anchor.getBoundingClientRect().top - reading.top, behavior: "instant" });
+  }
 }
 function clearBoard(message) {
   publicReport.close();
+  renderedRoom = "";
   el.watchBoard.hidden = true; el.watchPlayers.replaceChildren(); el.watchEvents.replaceChildren();
   if (el.watchDetail.open) el.watchDetail.close();
   el.watchConnection.textContent = message; el.watchLeave.disabled = true;

@@ -8,17 +8,45 @@ export function phaseLabel({ started, paused, gameOver, actionWindow, phase }) {
   return "主要阶段";
 }
 
-export function turnLabel({ started, paused, actionWindow, turn }) {
-  if (!started) return "点击开始";
-  if (paused) return "暂停中";
-  if (actionWindow === "targetSelect") return "选择效果目标";
-  return turn === "player" ? "你的回合" : "AI 正在行动";
+export function turnStatusView({
+  started, paused, gameOver, actionWindow, turn, phase, pendingOpeningDraw,
+  pendingTrapChoice, pendingFusion, pendingTribute, presentationBusy, autoEnding
+}, { canEndTurn = false, hasAction = false, viewingOpponentAction = false } = {}) {
+  if (!started) return { text: "点击开始" };
+  if (gameOver) return { text: "本局已结束" };
+  if (paused) return { text: "暂停中" };
+  if (pendingTrapChoice) return { text: "可响应陷阱", kind: "action" };
+  if (actionWindow === "targetSelect") return { text: "选择效果目标", kind: "action" };
+  if (pendingFusion || pendingTribute) return { text: "完成或取消选择", kind: "action" };
+  if (viewingOpponentAction) return { text: "等待对手播报" };
+  if (turn === "ai") {
+    return phase === "draw"
+      ? { text: "对手正在抽卡", hint: "对手抽卡，请稍候" }
+      : { text: "AI 正在行动", hint: "等待对手行动" };
+  }
+  if (phase === "draw") {
+    return pendingOpeningDraw
+      ? { text: "点击任意位置抽卡", hint: "点击任意位置开始抽卡" }
+      : { text: "抽卡后可行动", hint: "正在抽卡，完成后可操作" };
+  }
+  if (presentationBusy || actionWindow === "resolution") {
+    return { text: "等待效果结算", hint: "结算完成后可继续操作" };
+  }
+  if (autoEnding && actionWindow === "autoEnd") {
+    return { text: "即将自动结束", kind: "end", hint: "本回合即将自动结束" };
+  }
+  if (canEndTurn) {
+    return hasAction ? { text: "你的回合 · 可行动", kind: "action" }
+      : { text: "可结束回合", kind: "end" };
+  }
+  return { text: "你的回合" };
 }
 
 export function duelHintText({
   started,
   paused,
   pendingPrompt = "",
+  statusHint = "",
   selectionHint = "",
   scenarioId = "normal",
   scenarioGoal = "",
@@ -33,6 +61,7 @@ export function duelHintText({
   if (!started) return "开始后自动抽卡";
   if (paused) return "点击继续恢复决斗";
   if (pendingPrompt) return pendingPrompt;
+  if (statusHint) return statusHint;
   if (selectionHint) return selectionHint;
   if (scenarioId !== "normal" && scenarioGoal) return `当前目标：${scenarioGoal}`;
   if (turn !== "player") return "等待 AI 行动";
@@ -42,7 +71,7 @@ export function duelHintText({
   if (canSummon) return "可以召唤手牌怪兽";
   if (canSetTrap) return "可以盖放陷阱卡";
   if (canChangeMode) return "可以切换怪兽表示";
-  return "没有可操作项，回合即将结束";
+  return "可以结束回合";
 }
 
 export function compactScenarioGoal(goal = "", maxLength = 28) {
@@ -56,9 +85,9 @@ export function compactScenarioGoal(goal = "", maxLength = 28) {
 
 export function duelHintView(options = {}) {
   const fullText = duelHintText(options);
-  const kind = options.started && !options.paused && (options.pendingPrompt || options.selectionHint)
+  const kind = options.started && !options.paused && (options.pendingPrompt || (!options.statusHint && options.selectionHint))
     ? "action"
-    : options.started && !options.paused && options.scenarioId !== "normal" && options.scenarioGoal
+    : options.started && !options.paused && !options.statusHint && options.scenarioId !== "normal" && options.scenarioGoal
       ? "objective"
       : "status";
   const text = kind === "objective"
@@ -189,6 +218,7 @@ export function buildTributeSelectionDisplay({
     requirementText,
     selectionText,
     instructionText,
+    compactText: `${cardName}\n祭品 ${selectedCount} / ${required} · ${complete ? "已齐备" : `还差 ${remainingCount} 只`}`,
     text: [requirementText, selectionText, instructionText].join("\n")
   };
 }
@@ -253,6 +283,7 @@ export function buildFusionSelectionDisplay({
       requirementText,
       selectionText: "",
       remainingText: "",
+      compactText: `${sourceName} · 选择融合结果`,
       text: `${titleText}\n${requirementText}`
     };
   }
@@ -293,9 +324,11 @@ export function buildFusionSelectionDisplay({
   const titleText = `融合召唤「${resultName}」`;
   const requirementText = `需要素材：${normalizedRequirements.map(fusionRequirementLabel).join("、")}。`;
   const selectionText = `已选择 ${selectedCount} / ${requiredCount}：${selectedNames.length ? selectedNames.join("、") : "无"}`;
+  const missingNames = remaining.map(fusionRequirementLabel).join("、");
   const remainingText = complete
     ? "素材齐备，确认后完成融合召唤。"
-    : `还缺素材：${remaining.map(fusionRequirementLabel).join("、")}。`;
+    : `还缺素材：${missingNames}。`;
+  const compactStatus = complete ? "已齐备" : missingNames ? `还缺 ${missingNames}` : "请检查素材";
   return {
     sourceName,
     resultName,
@@ -308,6 +341,7 @@ export function buildFusionSelectionDisplay({
     requirementText,
     selectionText,
     remainingText,
+    compactText: `${resultName}\n素材 ${selectedCount} / ${requiredCount} · ${compactStatus}`,
     text: [titleText, requirementText, selectionText, remainingText].join("\n")
   };
 }

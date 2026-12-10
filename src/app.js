@@ -35,7 +35,7 @@ import { createTestSnapshot, scheduleBrowserSmoke } from './browser-smoke.js';
 import { getCardEffectDefinition } from './game-engine.js';
 import { cardDefinitionById, cardInspectorViewModel } from './card-detail.js';
 import { bindCardInspector, renderCardInspector } from './card-inspector-renderer.js';
-import { buildDuelControlsView, renderDuelControls } from './control-renderer.js';
+import { buildDuelControlsView, renderDuelControls } from './control-renderer.js?v=20261210-turn-handoff-1';
 import { createDirectActivationTracker } from './direct-activation.js';
 import {
   hideCardDetailModal,
@@ -84,12 +84,15 @@ import { evaluateScenarioObjectives, scenarioTriggerProgress } from './scenario-
 import {
   createCustomDeck,
   deckDefinitionMap,
+  normalizeDeckName,
+  parseCustomDeckBackup,
   readCustomDecks,
   removeCustomDeck,
+  serializeCustomDeckBackup,
   upsertCustomDeck
-} from './custom-decks.js';
+} from './custom-decks.js?v=20261204-deck-backup-1';
 import { buildDeckEditorView } from './deck-editor.js?v=20261107-deck-search-1';
-import { bindDeckEditorEvents, renderDeckEditor } from './deck-editor-renderer.js?v=20261107-deck-search-1';
+import { bindDeckEditorEvents, renderDeckEditor } from './deck-editor-renderer.js?v=20261204-deck-backup-1';
 import { aceLine, duelistLabel, duelistName, lineFor } from './duelist-lines.js';
 import {
   afterAttackBackrowDestroyedText,
@@ -158,7 +161,7 @@ import {
   getLegalFusionActionsFromUiState,
   projectBattleFromUiState
 } from './engine-adapter.js';
-import { renderChainHistoryPanel, renderTimelinePanel } from './timeline-renderer.js';
+import { renderChainHistoryPanel, renderTimelinePanel } from './timeline-renderer.js?v=20261210-portrait-record-1';
 import {
   createPhaseStageController,
   phaseStageCue,
@@ -166,7 +169,7 @@ import {
 } from './phase-stage.js';
 import { spellDefinitions } from './spells.js';
 import { nextTimelineState } from './timeline.js';
-import { selectRedirectTarget, trapActivationText, trapCanResolve, trapConsumesAttack } from './traps.js';
+import { selectRedirectTarget, trapActivationText, trapCanResolve, trapConsumesAttack } from './traps.js?v=20261209-short-response-1';
 import {
   canActivateTrapResponse,
   createTrapResponse,
@@ -216,7 +219,7 @@ import {
   syncSetupControlValues
 } from './setup-renderer.js';
 import { renderCombatHud } from './hud-renderer.js';
-import { clearTrapResponsePanel, renderTrapResponsePanel } from './trap-response-renderer.js';
+import { clearTrapResponsePanel, renderTrapResponsePanel } from './trap-response-renderer.js?v=20261209-short-response-1';
 import {
   ACTION_WINDOWS,
   PHASES,
@@ -245,8 +248,8 @@ import {
   fusionSummonFailureMessage,
   splitTokenFailureMessage,
   tributeSummonFailureMessage,
-  turnLabel
-} from './view-model.js';
+  turnStatusView
+} from './view-model.js?v=20261210-turn-handoff-1';
 import {
   STARTING_LP,
   MONSTER_ZONE_SIZE,
@@ -267,6 +270,7 @@ const BROWSER_MANUAL_VALUE = BROWSER_TEST_MODE ? BROWSER_PARAMS.get("manual") ||
 const BROWSER_MANUAL_MODE = BROWSER_TEST_MODE && BROWSER_PARAMS.has("manual");
 const BROWSER_MANUAL_SCENARIO = scenarioIdFromParam(BROWSER_MANUAL_VALUE);
 const BROWSER_SMOKE = BROWSER_TEST_MODE ? BROWSER_PARAMS.get("smoke") || "" : "";
+const aiSpellDecisionsForSmoke = /^trio-(ascension-(attack|hold)-rebuild|star-pressured-rebuild)$/.test(BROWSER_SMOKE) ? [] : null;
 const AUTO_END_DELAY_MS = 2800;
 const ATTACK_TIMING_MS = Object.freeze({
   preview: 360,
@@ -294,6 +298,7 @@ const state = {
   focusedCard: null,
   attackIntentIndex: null,
   attackPreviewTargetIndex: null,
+  attackRequiresConfirmation: false,
   autoEnding: false,
   autoEndTimer: null,
   actionWindow: ACTION_WINDOWS.setup,
@@ -337,6 +342,7 @@ const state = {
 };
 
 let pendingTrapChoiceResolver = null;
+let attackResponseNoticeTimer = null;
 let scenarioHintsVisible = false;
 let pendingAiReveal = null;
 let aiActionHistory = [];
@@ -350,7 +356,9 @@ let deckBrowserPointerStartX = null;
 let handDisplayOrder = [];
 let handOrderMode = "draw";
 let chainHistoryExpanded = false;
+let cardDetailReturn = null;
 const directActivationTracker = createDirectActivationTracker();
+const shortLandscapeViewport = window.matchMedia("(orientation: landscape) and (max-height: 520px) and (max-width: 1040px)");
 const combatHudDamageStage = createCombatHudDamageStage();
 
 const els = {
@@ -442,6 +450,7 @@ const els = {
   effectLayer: document.querySelector("#effectLayer"),
   choiceActions: document.querySelector("#choiceActions"),
   choiceText: document.querySelector("#choiceText"),
+  compactChoiceText: document.querySelector("#compactChoiceText"),
   choiceConfirmBtn: document.querySelector("#choiceConfirmBtn"),
   choiceCancelBtn: document.querySelector("#choiceCancelBtn"),
   fusionPreview: document.querySelector("#fusionPreview"),
@@ -470,6 +479,10 @@ const els = {
   deckEditorNew: document.querySelector("#deckEditorNew"),
   deckEditorPresetSelect: document.querySelector("#deckEditorPresetSelect"),
   deckEditorImportPreset: document.querySelector("#deckEditorImportPreset"),
+  deckEditorImportBackup: document.querySelector("#deckEditorImportBackup"),
+  deckEditorBackupFile: document.querySelector("#deckEditorBackupFile"),
+  deckEditorExportBackup: document.querySelector("#deckEditorExportBackup"),
+  deckEditorBackupStatus: document.querySelector("#deckEditorBackupStatus"),
   deckEditorName: document.querySelector("#deckEditorName"),
   deckEditorSize: document.querySelector("#deckEditorSize"),
   deckEditorValidation: document.querySelector("#deckEditorValidation"),
@@ -547,11 +560,14 @@ const els = {
   zoomClose: document.querySelector("#zoomClose"),
   chainModal: document.querySelector("#chainModal"),
   chainText: document.querySelector("#chainText"),
+  chainCompactText: document.querySelector("#chainCompactText"),
+  chainTimer: document.querySelector("#chainTimer"),
   chainStack: document.querySelector("#chainStack"),
   chainChoices: document.querySelector("#chainChoices"),
   chainStatus: document.querySelector("#chainStatus"),
   chainYes: document.querySelector("#chainYes"),
-  chainNo: document.querySelector("#chainNo")
+  chainNo: document.querySelector("#chainNo"),
+  attackResponseNotice: document.querySelector("#attackResponseNotice")
 };
 
 const cardInspectorElements = bindCardInspector(document);
@@ -665,7 +681,10 @@ function showBattlePreview(attacker, target, owner = null, rival = null) {
 function clearBattlePreview({ preserveAttackIntent = false } = {}) {
   state.battlePreview = null;
   state.attackPreviewTargetIndex = null;
-  if (!preserveAttackIntent) state.attackIntentIndex = null;
+  if (!preserveAttackIntent) {
+    state.attackIntentIndex = null;
+    state.attackRequiresConfirmation = false;
+  }
 }
 
 function hasSelectedAttackIntent() {
@@ -675,6 +694,10 @@ function hasSelectedAttackIntent() {
     Boolean(state.player.field[state.attackIntentIndex]);
 }
 
+function hasAttackConfirmation() {
+  return state.attackRequiresConfirmation && hasSelectedAttackIntent();
+}
+
 function selectedAttackPreview() {
   if (!canPlayerAct() || !hasSelectedAttackIntent()) return null;
   const attackerIndex = state.selected.index;
@@ -682,8 +705,9 @@ function selectedAttackPreview() {
   if (!attacker) return null;
   const projection = projectBattleFromUiState(state, "player", { attackerIndex });
   if (!projection.inAttackIntentWindow || !projection.attackActions.length) return null;
-  if (projection.attackActions.length === 1) {
-    const targetIndex = projection.attackActions[0].targetIndex;
+  const selectedTarget = projection.attackActions.find(({ targetIndex }) => targetIndex === state.attackPreviewTargetIndex);
+  if (selectedTarget || projection.attackActions.length === 1) {
+    const { targetIndex } = selectedTarget || projection.attackActions[0];
     return makeBattlePreview(attacker, targetIndex >= 0 ? state.ai.field[targetIndex] : null, state.player, state.ai);
   }
   return makeAttackIntentPreview(attacker, {
@@ -731,6 +755,7 @@ const deckEditorState = {
   selectedId: null,
   draftName: "",
   draftIds: [],
+  backupRead: null,
   libraryQuery: "",
   libraryType: "all"
 };
@@ -765,7 +790,23 @@ function openDeckEditor() {
 
 function closeDeckEditor() {
   deckEditorState.open = false;
+  deckEditorState.backupRead = null;
+  setDeckBackupStatus("");
   els.deckEditorModal?.classList.remove("show");
+}
+
+function setDeckBackupStatus(message, error = false) {
+  els.deckEditorBackupStatus.toggleAttribute("data-error", error);
+  els.deckEditorBackupStatus.textContent = message;
+}
+
+function loadDeckEditorDraft(name, ids, selectedId = null) {
+  deckEditorState.selectedId = selectedId;
+  deckEditorState.draftName = name;
+  deckEditorState.draftIds = [...ids];
+  deckEditorState.backupRead = null;
+  setDeckBackupStatus("");
+  renderDeckEditorPanel();
 }
 
 function renderDeckEditorPanel() {
@@ -799,44 +840,72 @@ const deckEditorHandlers = {
   onSelectDeck: (id) => {
     const deck = currentCustomDecks().find((entry) => entry.id === id);
     if (!deck) return;
-    deckEditorState.selectedId = deck.id;
-    deckEditorState.draftName = deck.name;
-    deckEditorState.draftIds = [...deck.ids];
-    renderDeckEditorPanel();
+    loadDeckEditorDraft(deck.name, deck.ids, deck.id);
   },
   onNewDeck: () => {
-    deckEditorState.selectedId = null;
-    deckEditorState.draftName = "";
-    deckEditorState.draftIds = [];
-    renderDeckEditorPanel();
+    loadDeckEditorDraft("", []);
   },
   onImportPreset: (presetId) => {
     const preset = deckPresets[presetId];
     if (!preset) return;
-    deckEditorState.selectedId = null;
-    deckEditorState.draftName = preset.label || "";
-    deckEditorState.draftIds = [...preset.ids];
-    renderDeckEditorPanel();
+    loadDeckEditorDraft(preset.label || "", preset.ids);
+  },
+  onImportBackup: async (file) => {
+    deckEditorState.backupRead = file;
+    setDeckBackupStatus("");
+    const text = await file.text().catch(() => null);
+    if (deckEditorState.backupRead !== file) return;
+    deckEditorState.backupRead = null;
+    if (text === null) {
+      setDeckBackupStatus("无法读取备份文件，请重新选择。", true);
+      return;
+    }
+    try {
+      const { name, ids } = parseCustomDeckBackup(text);
+      loadDeckEditorDraft(name, ids);
+      setDeckBackupStatus(`已载入 ${ids.length} 张牌。点击「保存卡组」添加到我的卡组。`);
+    } catch (error) {
+      setDeckBackupStatus(error.message, true);
+    }
+  },
+  onExportBackup: () => {
+    const name = normalizeDeckName(deckEditorState.draftName);
+    const text = serializeCustomDeckBackup({ name, ids: deckEditorState.draftIds });
+    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `star-duel-${name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-")}.json`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setDeckBackupStatus(`已开始下载「${name}」的卡组备份。`);
   },
   onAddCard: (id) => {
+    deckEditorState.backupRead = null;
     deckEditorState.draftIds.push(id);
     renderDeckEditorPanel();
   },
   onRemoveCard: (id) => {
+    deckEditorState.backupRead = null;
     const index = deckEditorState.draftIds.lastIndexOf(id);
     if (index >= 0) deckEditorState.draftIds.splice(index, 1);
     renderDeckEditorPanel();
   },
   onNameChange: (name) => {
+    deckEditorState.backupRead = null;
     deckEditorState.draftName = name;
     renderDeckEditorPanel();
   },
   onSave: () => {
+    deckEditorState.backupRead = null;
     const deck = deckEditorState.selectedId
       ? { id: deckEditorState.selectedId, name: deckEditorState.draftName, ids: deckEditorState.draftIds }
       : createCustomDeck(deckEditorState.draftName, deckEditorState.draftIds);
     const saved = upsertCustomDeck(deck);
-    if (!saved) return;
+    if (!saved) {
+      setDeckBackupStatus("无法保存卡组，请检查浏览器存储空间后重试。", true);
+      return;
+    }
+    setDeckBackupStatus("");
     deckEditorState.selectedId = deck.id;
     state.deckPreset = deck.id;
     refreshDeckSelect();
@@ -851,13 +920,10 @@ const deckEditorHandlers = {
     if (state.deckPreset === deckEditorState.selectedId) {
       state.deckPreset = "balanced";
     }
-    deckEditorState.selectedId = null;
-    deckEditorState.draftName = "";
-    deckEditorState.draftIds = [];
+    loadDeckEditorDraft("", []);
     refreshDeckSelect();
     syncSetupControls();
     render();
-    renderDeckEditorPanel();
   },
   onClose: closeDeckEditor
 };
@@ -874,7 +940,7 @@ const aiActionPlayback = createAiActionPlayback({
   } : {}),
   isPaused: isAiPlaybackPaused,
   onChange: ({ action, history, index, total }) => {
-    aiPlaybackStage = aiActionStageAt(0);
+    if (!action || action.sequence !== pendingAiReveal?.sequence) aiPlaybackStage = aiActionStageAt(0);
     pendingAiReveal = withAiRevealQueuePosition(action, { index, total });
     aiActionHistory = history;
     if (action) clearPlayerIdleTimers();
@@ -984,7 +1050,7 @@ function renderAiReveal() {
       button.appendChild(title);
       button.appendChild(summary);
       button.title = `${entry.title}：${entry.summary}`;
-      button.addEventListener("click", () => openCardDetail(entry.cardId));
+      button.addEventListener("click", () => openCardDetail(entry.cardId, { returnToPlayback: button }));
       els.aiActionHistory.appendChild(button);
     }
   }
@@ -1110,6 +1176,7 @@ function currentMusicMode() {
 }
 
 function resetDuelResultState() {
+  clearAttackResponseNotice();
   state.gameOver = false;
   state.gameOverWinner = null;
   state.gameOverLosers = [];
@@ -1330,6 +1397,10 @@ function opponentDuelist() {
 
 function canPlayerAct() {
   return !pendingAiReveal && !aiHistoryOpen && canLocalSeatActState(state);
+}
+
+function canUseLocalTurnButtons() {
+  return !state.pendingTrapChoice && canPlayerAct() && canUseLocalTurnControls(state);
 }
 
 function canUseHandSpells() {
@@ -2488,6 +2559,7 @@ function canUseAttackIntentWindow() {
 
 async function quickAttackOnlyTarget(attackerIndex) {
   if (!canPlayerAct()) return false;
+  if (hasAttackConfirmation() && state.selected.index === attackerIndex) return false;
   if (state.pendingTarget) {
     speak(currentTargetSelectionDisplay().text);
     resetPlayerIdleCountdown();
@@ -2504,7 +2576,7 @@ async function quickAttackOnlyTarget(attackerIndex) {
   clearBattlePreview();
   showDetail(attacker);
   const targets = projectBattleFromUiState(state, "player", { attackerIndex }).attackActions;
-  if (targets.length > 1) {
+  if (targets.length > 1 || (shortLandscapeViewport.matches && targets.length === 1)) {
     prepareSelectedMonsterAttack();
     return false;
   }
@@ -2870,16 +2942,7 @@ async function handleAiSlot(index, interaction = {}) {
     resumePlayerIdleCountdownAfterPassiveIntent();
     return;
   }
-  if (!canUseBattleActions()) {
-    if (state.phase === PHASES.main) {
-      if (!enterPlayerBattlePhase("你发动攻击", { preserveSelection: true, quiet: true })) return;
-    } else {
-      cue("当前时点不能攻击。");
-      resumePlayerIdleCountdownAfterPassiveIntent();
-      return;
-    }
-  }
-  await queuePendingAttack(index);
+  await handleAttackTarget(index);
 }
 
 async function handleAiPanelAttack() {
@@ -2895,6 +2958,32 @@ async function handleAiPanelAttack() {
     resumePlayerIdleCountdownAfterPassiveIntent();
     return;
   }
+  await handleAttackTarget(-1);
+}
+
+async function handleAttackTarget(targetIndex) {
+  if (hasAttackConfirmation() || shortLandscapeViewport.matches) {
+    const projection = projectBattleFromUiState(state, "player", { attackerIndex: state.selected.index });
+    if (!projection.attackActions.some((action) => action.targetIndex === targetIndex)) {
+      cue("请选择高亮的攻击目标。");
+      resetPlayerIdleCountdown();
+      return;
+    }
+    const focusedSlot = document.activeElement?.closest("#aiField .attack-target")?.dataset.index;
+    if (hasAttackConfirmation()) {
+      state.attackPreviewTargetIndex = targetIndex;
+      render();
+      resetPlayerIdleCountdown();
+    } else {
+      prepareSelectedMonsterAttack({ targetIndex });
+    }
+    if (focusedSlot != null) els.aiField.querySelector(`[data-index="${focusedSlot}"]`)?.focus({ preventScroll: true });
+    return;
+  }
+  await executeSelectedAttack(targetIndex);
+}
+
+async function executeSelectedAttack(targetIndex) {
   if (!canUseBattleActions()) {
     if (state.phase === PHASES.main) {
       if (!enterPlayerBattlePhase("你发动攻击", { preserveSelection: true, quiet: true })) return;
@@ -2904,7 +2993,7 @@ async function handleAiPanelAttack() {
       return;
     }
   }
-  await queuePendingAttack(-1);
+  await queuePendingAttack(targetIndex);
 }
 
 async function summonMonster(owner, rival, handIndex, fieldIndex, options = {}) {
@@ -3552,14 +3641,37 @@ async function resolveEngineTrapChain(owner, rival, eventName, context, trapInde
   }
 
   playScenarioStoryBeats();
-  return { ...originalOutcome, activated: links.length };
+  return { ...originalOutcome, activated: links.length, resolved: true };
+}
+
+function clearAttackResponseNotice() {
+  window.clearTimeout(attackResponseNoticeTimer);
+  attackResponseNoticeTimer = null;
+  els.attackResponseNotice.hidden = true;
+  els.attackResponseNotice.textContent = "";
+}
+
+async function presentAttackResponseNotice(text, cancelled = false) {
+  clearAttackResponseNotice();
+  els.attackResponseNotice.hidden = false;
+  els.attackResponseNotice.textContent = `${text} · ${cancelled ? "攻击取消" : "攻击继续"}`;
+  if (cancelled) {
+    attackResponseNoticeTimer = window.setTimeout(clearAttackResponseNotice, 1500);
+    return;
+  }
+  // Give the response result a readable beat before the existing attack animation.
+  await sleep(600);
 }
 
 async function triggerTrap(owner, rival, eventName, context) {
   const result = { cancelled: false, blocked: false, consumesAttack: false, activated: 0 };
   if (state.gameOver) return result;
+  const runId = duelRunId;
   const engineResponse = Boolean(context?.engineResponse);
   const choice = await chooseTrapIndex(owner, rival, eventName, context);
+  if (runId !== duelRunId) return result;
+  const showAttackResponse = shortLandscapeViewport.matches && owner.owner === "player" &&
+    (eventName === "attack" || eventName === "direct");
   if (!choice) {
     state.ruleCheckIssue = "Trap response choice did not resolve.";
     addLog(`规则引擎拒绝陷阱响应：${state.ruleCheckIssue}`);
@@ -3572,9 +3684,13 @@ async function triggerTrap(owner, rival, eventName, context) {
     if (engineResponse && !closeTrapResponseWindow(owner.owner, choice.declined ? "declined" : "no-legal-trap")) {
       result.cancelled = true;
     }
+    if (showAttackResponse && choice.declined && !result.cancelled) {
+      await presentAttackResponseNotice("已放弃响应");
+    }
     return result;
   }
 
+  const trap = owner.traps[choice.trapIndex];
   let outcome = { cancelled: false, blocked: false, consumesAttack: false };
   try {
     outcome = engineResponse
@@ -3587,11 +3703,16 @@ async function triggerTrap(owner, rival, eventName, context) {
     console.error(error);
     return result;
   }
+  if (runId !== duelRunId) return result;
   result.activated = outcome.activated || 1;
   result.cancelled = Boolean(outcome.cancelled);
   result.blocked = Boolean(outcome.blocked);
   result.consumesAttack = Boolean(outcome.consumesAttack);
   checkGameOver();
+  if (showAttackResponse && outcome.resolved && trap && !state.gameOver) {
+    const effect = outcome.negated ? "效果被无效" : "效果已结算";
+    await presentAttackResponseNotice(`${trap.name} · ${effect}`, result.cancelled);
+  }
   return result;
 }
 
@@ -4142,6 +4263,7 @@ async function attack(owner, rival, attackerIndex, targetIndex, options = {}) {
     attackOptions
   );
   if (!declarationEvents) return false;
+  clearAttackResponseNotice();
   const attackEvent = declarationEvents.find((event) => event.type === "ATTACK_DECLARED");
   if (attackEvent) {
     attackContext.targetEffectId = attackEvent.id;
@@ -4223,6 +4345,7 @@ async function attack(owner, rival, attackerIndex, targetIndex, options = {}) {
   let battleEvents = [];
   const commitImpact = () => {
     if (runId !== duelRunId) return null;
+    clearAttackResponseNotice();
     battleEvents = resolveBattleWithEngine(owner, rival, attackerIndex, resolvedTargetIndex, {
       declarationEventId: attackContext.targetEffectId
     });
@@ -4431,6 +4554,7 @@ function promptTrapChoice(candidates, eventName, details = {}) {
     actionWindow: state.actionWindow,
     actionWindowReason: state.actionWindowReason
   };
+  clearAttackResponseNotice();
   clearPlayerIdleTimers();
   setActionWindow(ACTION_WINDOWS.response, { reason: `trap-choice:${eventName}` });
   state.pendingTrapChoice = createTrapResponse({
@@ -4555,7 +4679,7 @@ function enterPlayerBattlePhase(reason = "战斗时点", { preserveSelection = f
 }
 
 function skipPlayerAttack() {
-  if (!canUseLocalTurnControls(state)) {
+  if (!canUseLocalTurnButtons()) {
     cue("现在还不能跳过攻击。");
     return;
   }
@@ -4588,8 +4712,8 @@ function skipPlayerAttack() {
 
 function manualEndPlayerTurn() {
   if (pendingAiReveal || aiHistoryOpen) return;
-  if (!canUseLocalTurnControls(state)) {
-    cue("抽卡完成后才能主动结束回合。");
+  if (!canUseLocalTurnButtons()) {
+    cue(els.endTurnBtn.title);
     return;
   }
   if (state.pendingTarget) {
@@ -4718,9 +4842,10 @@ function beginTurn(owner) {
   }
   playVoice(owner, "turn", owner === "player" ? "轮到你了。抽卡。" : "对手回合。");
   if (owner === "player") {
-    window.setTimeout(() => {
-      if (!state.paused) autoPlayerDraw();
-    }, 700);
+    const runId = duelRunId;
+    sleep(700).then(() => {
+      if (runId === duelRunId) autoPlayerDraw();
+    });
   }
   return true;
 }
@@ -4759,7 +4884,7 @@ function toggleSelectedMode() {
   resolvePlayerActionWindow("切换表示完成");
 }
 
-function prepareSelectedMonsterAttack() {
+function prepareSelectedMonsterAttack({ targetIndex = null } = {}) {
   if (!canPlayerAct() || state.selected?.zone !== "playerField") {
     cue("请选择你场上的怪兽。");
     return;
@@ -4776,8 +4901,14 @@ function prepareSelectedMonsterAttack() {
   const projection = projectBattleFromUiState(state, "player", { attackerIndex });
   clearBattlePreview();
   state.attackIntentIndex = attackerIndex;
+  state.attackRequiresConfirmation = shortLandscapeViewport.matches;
+  if (state.attackRequiresConfirmation) {
+    state.attackPreviewTargetIndex = targetIndex ?? (projection.attackActions.length === 1 ? projection.attackActions[0].targetIndex : null);
+  }
   playSound("click");
-  const targetHint = projection.canDirectAttack
+  const targetHint = state.attackRequiresConfirmation
+    ? Number.isInteger(state.attackPreviewTargetIndex) ? "查看预计伤害后确认攻击。" : "点选高亮目标查看预计伤害。"
+    : projection.canDirectAttack
     ? projection.targetIndexes.length > 0
       ? "点击高亮的敌方怪兽，或点击对手头像直接攻击。"
       : "点击对手头像确认直接攻击。"
@@ -4785,6 +4916,15 @@ function prepareSelectedMonsterAttack() {
   cue(`${attacker.name} 已准备攻击。${targetHint}`);
   render();
   resetPlayerIdleCountdown();
+}
+
+function handleFieldAttackAction() {
+  if (!hasAttackConfirmation()) return prepareSelectedMonsterAttack();
+  if (!canPlayerAct()) return;
+  const { attackActions } = projectBattleFromUiState(state, "player", { attackerIndex: state.selected.index });
+  if (attackActions.some(({ targetIndex }) => targetIndex === state.attackPreviewTargetIndex)) {
+    return executeSelectedAttack(state.attackPreviewTargetIndex);
+  }
 }
 
 function openSelectedMonsterDetail() {
@@ -4853,7 +4993,7 @@ function scheduleOpeningDraw(delay = 700) {
     window.setTimeout(autoPlayerDraw, delay);
   } else {
     state.pendingOpeningDraw = true;
-    els.timerText.textContent = "点击任意位置开始决斗";
+    render();
   }
 }
 
@@ -4982,15 +5122,33 @@ async function aiPlaySpells({
 } = {}) {
   const runId = duelRunId;
   const liveTurnGoal = () => typeof getTurnGoal === "function" ? getTurnGoal() : turnGoal;
-  let action = chooseAiSpellAction({
-    hand: state.ai.hand,
-    owner: state.ai,
-    rival: state.player,
-    aiStyle: state.aiStyle,
-    turnGoal: liveTurnGoal(),
-    timing,
-    canActivateSpell: (card, handIndex) => validateSpell(state.ai, state.player, card, handIndex).ok
-  });
+  const chooseSpell = () => {
+    const goal = liveTurnGoal();
+    return chooseAiSpellAction({
+      hand: state.ai.hand,
+      owner: state.ai,
+      rival: state.player,
+      aiStyle: state.aiStyle,
+      turnGoal: goal,
+      timing,
+      canActivateSpell: (card, handIndex) => validateSpell(state.ai, state.player, card, handIndex).ok,
+      onDecision: aiSpellDecisionsForSmoke && (({ candidates, selected, minScore }) => {
+        const split = candidates.find(({ card }) => card.effect === "splitToken");
+        if (!split) return;
+        aiSpellDecisionsForSmoke.push({
+          aiTurn: state.gameEvents.filter((event) => event.type === "TURN_STARTED" && event.playerId === "ai").length,
+          eventId: state.gameEvents.at(-1)?.id ?? null,
+          goal,
+          timing,
+          bossPlan: currentBossCounterPlan()?.id ?? null,
+          splitScore: split.score,
+          minScore,
+          selected: selected && { cardId: selected.card.id, score: selected.score }
+        });
+      })
+    });
+  };
+  let action = chooseSpell();
   while (action && !state.gameOver) {
     const playedCard = action.card;
     const acted = await playSpell(state.ai, state.player, action.handIndex);
@@ -5014,15 +5172,7 @@ async function aiPlaySpells({
     }
     await sleep(250);
     if (runId !== duelRunId) return;
-    action = chooseAiSpellAction({
-      hand: state.ai.hand,
-      owner: state.ai,
-      rival: state.player,
-      aiStyle: state.aiStyle,
-      turnGoal: liveTurnGoal(),
-      timing,
-      canActivateSpell: (card, handIndex) => validateSpell(state.ai, state.player, card, handIndex).ok
-    });
+    action = chooseSpell();
   }
 }
 
@@ -5523,7 +5673,7 @@ function showDetail(card) {
   renderFocusedCardInspector();
 }
 
-function openCardDetail(cardOrId) {
+function openCardDetail(cardOrId, { returnToTarget = null, returnToRecord = null, returnToPlayback = null } = {}) {
   const view = cardInspectorViewModel(cardOrId, { effectMarkers: focusedCardEffectMarkers(cardOrId) });
   const card = view?.card;
   if (!card) {
@@ -5531,7 +5681,25 @@ function openCardDetail(cardOrId) {
     return;
   }
   state.focusedCard = card;
+  cardDetailReturn = returnToRecord;
+  if (returnToTarget) {
+    const { pending, root, key } = returnToTarget;
+    cardDetailReturn = () => state.pendingTarget === pending && !root.hidden
+      ? [...root.querySelectorAll("[data-target-key]")].find((button) => button.dataset.targetKey === key)
+      : null;
+    directActivationTracker.reset();
+  }
+  els.cardModal.dataset.returnTo = returnToTarget ? "target" : returnToRecord ? "record" : "";
+  els.zoomClose.textContent = returnToTarget ? "返回目标" : returnToRecord ? "返回记录" : "×";
+  els.zoomClose.setAttribute("aria-label", returnToTarget ? "返回目标选择" : returnToRecord ? "返回战斗记录" : "关闭卡牌详情");
+  if (returnToPlayback) {
+    cardDetailReturn = () => returnToPlayback;
+    els.cardModal.dataset.returnTo = "playback";
+    els.zoomClose.textContent = "返回播报";
+    els.zoomClose.setAttribute("aria-label", "返回对手行动");
+  }
   renderCardDetailModal(document, els, view, { asset: monsterAsset(card) });
+  if (cardDetailReturn) els.zoomClose.focus({ preventScroll: true });
   clearPlayerIdleTimers();
 }
 
@@ -5544,7 +5712,13 @@ function openFocusedCardDetail() {
 }
 
 function closeCardDetail() {
+  const returnFocus = cardDetailReturn;
+  cardDetailReturn = null;
   hideCardDetailModal(els);
+  const origin = returnFocus?.();
+  if (origin?.isConnected && origin.getClientRects().length && !origin.closest('[aria-hidden="true"]')) {
+    origin.focus({ preventScroll: true });
+  }
   resetPlayerIdleCountdown();
 }
 
@@ -5659,6 +5833,8 @@ function clearPlayerIdleTimers() {
   if (els.timerText) {
     els.timerText.textContent = "";
   }
+  els.chainTimer.hidden = true;
+  els.chainTimer.textContent = "";
   if (els.timerProgress) {
     els.timerProgress.classList.remove("active");
   }
@@ -5700,6 +5876,10 @@ function resetPlayerIdleCountdown() {
     const leftMs = Math.max(0, state.actionDeadline - Date.now());
     const left = Math.max(0, Math.ceil(leftMs / 1000));
     els.timerText.textContent = timerTextForActionWindow(left);
+    if (state.actionWindow === ACTION_WINDOWS.response) {
+      els.chainTimer.hidden = left === 0;
+      els.chainTimer.textContent = `${left}s`;
+    }
     if (els.timerProgressFill) {
       els.timerProgressFill.style.width = `${Math.max(0, Math.min(100, (leftMs / totalMs) * 100))}%`;
     }
@@ -5803,7 +5983,13 @@ function currentMonsterSelectionHint() {
       ? `已选择「${card.name}」：${attackReadiness.reason} 可切换表示。`
       : `已选择「${card.name}」：${attackReadiness.reason || modeReadiness.reason || "请选择下一步行动。"}`;
   }
+  if (hasAttackConfirmation()) {
+    return Number.isInteger(state.attackPreviewTargetIndex)
+      ? "查看预计伤害后确认攻击，也可以更换目标。"
+      : "点选高亮目标查看预计伤害。";
+  }
   if (!hasSelectedAttackIntent()) {
+    if (shortLandscapeViewport.matches) return `已选择「${card.name}」：点“攻击”或高亮目标查看预览。`;
     return `已选择「${card.name}」：点“攻击”进入选目标模式，也可直接点红色目标快捷攻击，或切换表示。`;
   }
   const projection = projectBattleFromUiState(state, "player", { attackerIndex });
@@ -5827,7 +6013,8 @@ function handleDuelFieldBackgroundClick(event) {
 
 function renderCurrentCombatHud() {
   const activeTurn = state.started && !state.gameOver ? state.turn : "idle";
-  return renderCombatHud({
+  const directTargetReady = canPlayerTargetAiPanel();
+  renderCombatHud({
     document,
     body: document.body,
     elements: els,
@@ -5838,8 +6025,13 @@ function renderCurrentCombatHud() {
     activeTurn,
     paused: state.paused,
     startingLife: STARTING_LP,
-    directTargetReady: canPlayerTargetAiPanel()
+    directTargetReady
   });
+  const isChoosingDirect = directTargetReady && hasAttackConfirmation();
+  const directChosen = isChoosingDirect && state.attackPreviewTargetIndex === -1;
+  els.aiPanel.classList.toggle("attack-target-chosen", directChosen);
+  if (isChoosingDirect) els.aiPanel.setAttribute("aria-pressed", String(directChosen));
+  else els.aiPanel.removeAttribute("aria-pressed");
 }
 
 function render(animationKey = "") {
@@ -5858,9 +6050,17 @@ function render(animationKey = "") {
   syncTrioBossPhaseFeedback();
   setMusicMode(musicMode);
   document.body.dataset.musicMode = musicMode;
+  const canUseTurnControls = canUseLocalTurnButtons();
+  const canAct = canPlayerAct();
+  const turnStatus = turnStatusView(state, {
+    canEndTurn: canUseTurnControls && !state.pendingTarget && !state.pendingFusion && !state.pendingTribute,
+    hasAction: actions.hasAny,
+    viewingOpponentAction: Boolean(pendingAiReveal || aiHistoryOpen)
+  });
   const currentPhaseLabel = phaseLabel(state);
   els.phaseText.textContent = currentPhaseLabel;
-  els.turnText.textContent = turnLabel(state);
+  if (els.turnText.textContent !== turnStatus.text) els.turnText.textContent = turnStatus.text;
+  els.turnText.dataset.kind = turnStatus.kind || "status";
   if (els.versusPhase) els.versusPhase.textContent = currentPhaseLabel;
   if (els.versusTurn) {
     els.versusTurn.textContent = !state.started
@@ -5881,6 +6081,7 @@ function render(animationKey = "") {
   const duelHint = duelHintView({
     started: state.started,
     paused: state.paused,
+    statusHint: turnStatus.hint,
     pendingPrompt: state.pendingTarget
       ? targetSelectionDisplay.singleTarget
         ? `${state.pendingTarget.cardName} · 目标已锁定：${targetSelectionDisplay.selectedName}`
@@ -5901,8 +6102,6 @@ function render(animationKey = "") {
   els.duelHint.dataset.kind = duelHint.kind;
   els.duelHint.title = duelHint.title;
   const setupModalOpen = els.modal?.classList.contains("show") && !state.started && !state.gameOver;
-  const canUseTurnControls = canUseLocalTurnControls(state);
-  const canAct = canPlayerAct();
   document.body.dataset.duelPhase = !state.started
     ? "setup"
     : state.gameOver
@@ -5975,6 +6174,7 @@ function render(animationKey = "") {
     setupModalOpen,
     actions,
     canUseTurnControls,
+    turnStatus: turnStatus.text,
     canAct,
     pendingTarget: state.pendingTarget,
     pendingFusion: state.pendingFusion,
@@ -5985,6 +6185,7 @@ function render(animationKey = "") {
     targetPrompt,
     targetSelectionStatus: targetSelectionDisplay,
     fusionStatus,
+    selectionCompactText: tributeDisplay?.compactText || fusionDisplay?.compactText || "",
     selectionPrompt: state.pendingTribute
       ? tributeSingleChoice
         ? `${state.pendingTribute.cardName} · 祭品已锁定：${tributeDisplay.selectedNames.join("、")}`
@@ -6010,6 +6211,8 @@ function render(animationKey = "") {
     selectedPlayerMonsterCanAttack: selectedPlayerMonsterAttackValidation.ok,
     selectedPlayerMonsterAttackReason: selectedPlayerMonsterAttackValidation.reason,
     selectedPlayerMonsterAttackIntent: hasSelectedAttackIntent(),
+    attackConfirmation: hasAttackConfirmation(),
+    attackTargetChosen: Number.isInteger(state.attackPreviewTargetIndex),
     selectedPlayerMonsterCanChangeMode: selectedPlayerMonsterModeValidation.ok,
     selectedPlayerMonsterModeReason: selectedPlayerMonsterModeValidation.reason,
     focusedCard: state.focusedCard,
@@ -6178,6 +6381,7 @@ function resolveScenarioEventCardId(cardId) {
 function renderBattlePreview() {
   const preview = state.battlePreview || selectedAttackPreview();
   renderBattlePreviewElement(document, els.battlePreview, preview);
+  els.fieldBattlePreview.dataset.compact = String(hasAttackConfirmation());
   renderBattlePreviewElement(document, els.fieldBattlePreview, preview);
 }
 
@@ -6221,7 +6425,7 @@ function canPlayerTargetAiPanel() {
 }
 
 function showSelectedAttackTargetPreview(targetIndex) {
-  if (!canPlayerAct() || !hasSelectedAttackIntent()) return;
+  if (!canPlayerAct() || !hasSelectedAttackIntent() || hasAttackConfirmation()) return;
   const attackerIndex = state.selected.index;
   const attacker = state.player.field[attackerIndex];
   const projection = projectBattleFromUiState(state, "player", { attackerIndex });
@@ -6234,7 +6438,7 @@ function showSelectedAttackTargetPreview(targetIndex) {
 }
 
 function restoreSelectedAttackPreview() {
-  if (!hasSelectedAttackIntent()) return;
+  if (!hasSelectedAttackIntent() || hasAttackConfirmation()) return;
   clearBattlePreview({ preserveAttackIntent: true });
   renderBattlePreview();
   renderAttackRoutes();
@@ -6254,6 +6458,7 @@ function renderField(root, duelist, owner, animationKey) {
     targetableAt: (index) => isPendingTargetSlot(owner, index),
     targetSelectedAt: (index) => isSelectedTargetSelection(state.pendingTarget, owner, index),
     attackTargetableAt: (index) => isAttackTargetSlot(owner, index),
+    attackChosenAt: (index) => owner === "ai" && hasAttackConfirmation() && state.attackPreviewTargetIndex === index,
     attackReadinessAt: (index) => explainMonsterAttackReadinessFromUiState(state, owner, index),
     selectedTributeIndexes: owner === "player" ? selectedTributeIndexes() : [],
     selectedFusionIndexes: owner === "player" ? selectedFusionIndexes() : [],
@@ -6526,6 +6731,7 @@ function renderHand(animationKey) {
     },
     fusionSelectedUids: state.pendingFusion ? selectedFusionHandUids() : [],
     directReorder: showToolbar,
+    reorderGrip: true,
     onMoveCard: moveDisplayedHandCard,
     onInsertCard: insertDisplayedHandCard,
     onCardDetail: openCardDetail,
@@ -6564,7 +6770,7 @@ function renderGraveTargets() {
       onSelect: (target, doubleClick) => interactWithPendingSpellTarget(target.owner, target.index, target.zone, {
         directActivate: doubleClick || directActivationTracker.register(`${target.owner}:${target.zone}:${target.index}`)
       }),
-      onDetail: (card) => openCardDetail(cardDefinitionById(card.id) || card)
+      onDetail: (card, key) => openCardDetail(cardDefinitionById(card.id) || card, { returnToTarget: { pending, root, key } })
     });
   }
 }
@@ -6692,9 +6898,9 @@ els.choiceConfirmBtn.addEventListener("click", () => {
 });
 els.choiceCancelBtn.addEventListener("click", cancelSelectedHandAction);
 els.modeBtn.addEventListener("click", toggleSelectedMode);
-els.detailAttackBtn?.addEventListener("click", prepareSelectedMonsterAttack);
+els.detailAttackBtn?.addEventListener("click", handleFieldAttackAction);
 els.detailSelectionCancelBtn?.addEventListener("click", cancelSelectedMonsterAction);
-els.fieldAttackBtn?.addEventListener("click", prepareSelectedMonsterAttack);
+els.fieldAttackBtn?.addEventListener("click", handleFieldAttackAction);
 els.fieldModeBtn?.addEventListener("click", toggleSelectedMode);
 els.fieldDetailBtn?.addEventListener("click", openSelectedMonsterDetail);
 els.fieldCancelBtn?.addEventListener("click", cancelSelectedMonsterAction);
@@ -6727,7 +6933,7 @@ els.cardModal?.addEventListener("keydown", (event) => {
   closeCardDetail();
 });
 els.aiRevealDetail.addEventListener("click", () => {
-  if (pendingAiReveal?.cardId) openCardDetail(pendingAiReveal.cardId);
+  if (pendingAiReveal?.cardId) openCardDetail(pendingAiReveal.cardId, { returnToPlayback: els.aiRevealDetail });
 });
 els.aiRevealContinue.addEventListener("click", confirmAiRevealContinue);
 els.aiActionPause.addEventListener("click", () => {
@@ -6740,11 +6946,13 @@ els.aiHistoryToggle.addEventListener("click", () => {
   syncAiPlaybackPause();
   clearPlayerIdleTimers();
   renderAiReveal();
+  els.aiHistoryClose.focus({ preventScroll: true });
 });
 els.aiHistoryClose.addEventListener("click", () => {
   aiHistoryOpen = false;
   syncAiPlaybackPause();
   renderAiReveal();
+  els.aiHistoryToggle.focus({ preventScroll: true });
   resetPlayerIdleCountdown();
 });
 els.chainYes.addEventListener("click", confirmTrapChoice);
@@ -6875,5 +7083,6 @@ scheduleBrowserSmoke({
   els,
   currentPlayerActions,
   render,
+  aiSpellDecisions: aiSpellDecisionsForSmoke,
   showAiRevealForSmoke: waitForAiReveal
 });

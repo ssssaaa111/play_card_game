@@ -63,7 +63,7 @@ export function appendLogEntryContent({
     button.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      onCardClick(segment.cardId);
+      onCardClick(segment.cardId, button);
     });
     root.appendChild(button);
   });

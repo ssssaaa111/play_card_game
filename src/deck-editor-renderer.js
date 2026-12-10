@@ -112,10 +112,8 @@ export function renderDeckEditor(document, elements, view, handlers, { presetOpt
   renderDraftList(document, elements.deckEditorDraftList, view.draftEntries, handlers);
   renderPresetOptions(document, elements.deckEditorPresetSelect, presetOptions);
 
-  if (elements.deckEditorName) {
-    if (document.activeElement !== elements.deckEditorName) {
-      elements.deckEditorName.value = view.draftName;
-    }
+  if (elements.deckEditorName && elements.deckEditorName.value !== view.draftName) {
+    elements.deckEditorName.value = view.draftName;
   }
   if (elements.deckEditorSize) {
     elements.deckEditorSize.textContent = `${view.draftSize} 张`;
@@ -126,6 +124,9 @@ export function renderDeckEditor(document, elements, view, handlers, { presetOpt
   }
   if (elements.deckEditorSave) {
     elements.deckEditorSave.disabled = !view.canSave;
+  }
+  if (elements.deckEditorExportBackup) {
+    elements.deckEditorExportBackup.disabled = !view.canSave;
   }
   if (elements.deckEditorDelete) {
     elements.deckEditorDelete.disabled = !view.canDelete;
@@ -167,6 +168,14 @@ export function bindDeckEditorEvents(elements, handlers = {}) {
     const presetId = elements.deckEditorPresetSelect?.value;
     if (presetId) handlers.onImportPreset?.(presetId);
   });
+  elements.deckEditorImportBackup?.addEventListener("click", () => elements.deckEditorBackupFile?.click());
+  elements.deckEditorBackupFile?.addEventListener("change", (event) => {
+    const input = event.currentTarget;
+    const file = input.files[0];
+    input.value = "";
+    if (file) handlers.onImportBackup?.(file);
+  });
+  elements.deckEditorExportBackup?.addEventListener("click", () => handlers.onExportBackup?.());
   elements.deckEditorName?.addEventListener("input", (event) => {
     handlers.onNameChange?.(event.target.value);
   });

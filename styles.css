@@ -2993,6 +2993,18 @@ body[data-duel-turn="ai"] #aiTraps .trap-slot {
   transition: translate 160ms cubic-bezier(0.2, 0.8, 0.2, 1), transform 160ms ease, box-shadow 160ms ease;
 }
 
+.hand-reorder-grip {
+  display: none;
+  place-items: center;
+  border: 1px solid rgba(159, 183, 203, 0.2);
+  border-radius: 4px;
+  background: rgba(17, 29, 41, 0.8);
+  color: #b1c4d3;
+  font-size: 16px;
+  cursor: grab;
+  touch-action: none;
+}
+
 .hand .card.hand-direct-reorder:active {
   cursor: grabbing;
 }
@@ -3937,12 +3949,23 @@ button.chain-stack-card:focus-visible {
 
 .chain-resolution-order {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 3px;
   padding: 8px 4px 1px;
   font-size: 11px;
   font-weight: 900;
+}
+
+.chain-resolution-part {
+  display: inline-flex;
+  align-items: center;
+  gap: inherit;
+}
+
+.chain-resolution-label {
+  white-space: nowrap;
 }
 
 .chain-resolution-label,
@@ -3962,6 +3985,10 @@ button.chain-stack-card:focus-visible {
   border-color: rgba(246, 189, 96, 0.5);
   color: var(--gold);
   background: rgba(246, 189, 96, 0.1);
+}
+
+@media (max-width: 420px) {
+  .chain-resolution-order { justify-content: flex-start; }
 }
 
 .chain-choices {
@@ -7185,6 +7212,31 @@ button.chain-stack-card:focus-visible {
   gap: 10px;
 }
 
+.deck-editor-backup-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.deck-editor-backup-controls .btn {
+  min-height: 44px;
+}
+
+.deck-editor-backup-status {
+  color: #8ee7e7;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.deck-editor-backup-status:empty {
+  position: absolute;
+}
+
+.deck-editor-backup-status[data-error] {
+  color: #ff9faf;
+}
+
 .deck-editor-preset-import {
   display: inline-flex;
   align-items: center;
@@ -7428,7 +7480,7 @@ button.chain-stack-card:focus-visible {
     min-width: 0;
   }
 
-  .deck-editor-preset-import > span {
+  .deck-editor-preset-import > label {
     grid-column: 1 / -1;
   }
 

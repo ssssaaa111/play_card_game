@@ -4,8 +4,11 @@ import { cloneCardById } from './deck.js';
 import { projectMachineStateFromEvents } from './game-engine.js';
 import { selectionStateSnapshot } from './selection-state.js';
 import { campaignDefinitions } from './campaign.js';
-import { deckPresets, library } from './data.js';
+import { readCustomDecks, serializeCustomDeckBackup } from './custom-decks.js';
+import { deckPresets, library, scenarioSetups } from './data.js';
 import { evaluateScenarioObjectives } from './scenario-triggers.js';
+import { describeBattleOutcome } from './battle.js';
+import { buildEngineStateFromUiState } from './engine-adapter.js';
 
 function cardIds(list = []) {
   return list.map((card) => card?.id || null);
@@ -686,7 +689,7 @@ async function runSkipLockSmoke(ctx) {
   setSmokeStatus("passed", "skip-lock");
 }
 
-async function runDirectGuardSmoke(ctx) {
+async function runDirectGuardSmoke(ctx, { shortLandscape = false } = {}) {
   setSmokeStatus("running", "direct-guard");
   await startSmokeDuel(ctx, "direct");
   const aiLpBefore = ctx.state.ai.lp;
@@ -697,7 +700,17 @@ async function runDirectGuardSmoke(ctx) {
     throw new Error("敌方空召唤区不应作为攻击候选");
   }
   clickSmokeElement(ctx.els.aiPanel, "AI 玩家面板");
-  await waitForSmoke(() => ctx.state.phase === "battle" && (ctx.state.log[0] || "").includes("攻击无效"), "裸直击被规则拦截");
+  if (shortLandscape) {
+    if (ctx.state.phase !== "main" || ctx.state.attackIntentIndex !== null) throw new Error("非法直击不应离开主要阶段");
+    clickSmokeElementCenter(ctx.els.fieldAttackBtn, "打开唯一怪兽攻击目标");
+    if (ctx.els.fieldAttackBtn.disabled || ctx.els.fieldBattlePreview.dataset.previewMode !== "target" ||
+        fieldSlot(ctx.els, "ai", 0).getAttribute("aria-pressed") !== "true") {
+      throw new Error("唯一攻击目标应自动选中并等待确认");
+    }
+    clickSmokeElementCenter(ctx.els.fieldCancelBtn, "取消对唯一目标的攻击");
+  } else {
+    await waitForSmoke(() => ctx.state.phase === "battle" && (ctx.state.log[0] || "").includes("攻击无效"), "裸直击被规则拦截");
+  }
   if (ctx.state.ai.lp !== aiLpBefore) throw new Error("裸直击不应造成伤害");
   if (ctx.state.player.field[0]?.used) throw new Error("非法直击不应消耗攻击机会");
 
@@ -707,6 +720,13 @@ async function runDirectGuardSmoke(ctx) {
   await waitForSmoke(() => ctx.state.player.directAttacks > 0, "获得直接攻击许可");
   clickSmokeElement(fieldCard(ctx.els, "player", "star-lancer"), "星轨枪兵");
   clickSmokeElement(ctx.els.aiPanel, "AI 玩家面板");
+  if (shortLandscape) {
+    if (ctx.els.fieldBattlePreview.dataset.previewMode !== "direct" || ctx.els.fieldAttackBtn.disabled ||
+        ctx.state.ai.lp !== aiLpBefore || ctx.state.player.directAttacks < 1) {
+      throw new Error("直击预览应等待确认并保留生命值和直击许可");
+    }
+    clickSmokeElementCenter(ctx.els.fieldAttackBtn, "确认直击");
+  }
   await waitForSmoke(() => ctx.state.ai.lp < aiLpBefore, "许可直击造成伤害", 9000);
   if (!ctx.els.choiceActions.hidden) throw new Error("攻击目标点击后不应再等待二次确认");
   if (!ctx.state.player.field[0]?.used) throw new Error("成功直击应该消耗攻击机会");
@@ -1276,6 +1296,78 @@ async function runTrioOmegaAscensionOpeningBasicSmoke(ctx) {
     throw new Error(`${smokeName}: opening and first-descent story beats must fire. ${smokeDebug(ctx)}`);
   }
   setSmokeStatus("passed", smokeName);
+}
+
+async function runTrioStarRebuildSmoke(ctx, cutTribute) {
+  const smokeName = cutTribute ? "trio-star-rebuild-cut" : "trio-star-rebuild-hold";
+  setSmokeStatus("running", smokeName);
+  await startSmokeDuel(ctx, "trioStarRebuildPlanning");
+  const initialState = buildEngineStateFromUiState(ctx.state);
+  const moon = ctx.state.ai.field.find((card) => card?.id === "trio-moon-warden");
+  const target = ctx.state.ai.field.find((card) => card?.id === "nova-squire");
+  if (!moon || !target || ctx.state.ai.field.filter(Boolean).length !== 4) {
+    throw new Error(`${smokeName}: missing the matched post-Moon board`);
+  }
+  if (cutTribute) {
+    clickSmokeElement(fieldCard(ctx.els, "player", "solar-vanguard"), `${smokeName}: select attacker`);
+    await waitForSmoke(() => fieldCard(ctx.els, "ai", "nova-squire")?.classList.contains("attack-target"), `${smokeName}: Nova becomes attackable`);
+    clickSmokeElement(fieldCard(ctx.els, "ai", "nova-squire"), `${smokeName}: destroy one tribute`);
+    await waitForSmoke(() => ctx.state.gameEvents.some((event) => event.type === "CARD_DESTROYED" && event.cardId === target.uid), `${smokeName}: tribute is destroyed`);
+  }
+
+  await finishPlayerTurn(ctx);
+  if (cutTribute) {
+    await waitForSmoke(() => ctx.state.turn === "player" && ctx.state.phase === "main", `${smokeName}: first rebuild turn ends`, 32000);
+    if (ctx.state.ai.field.some((card) => card?.id === "trio-star-herald")) {
+      throw new Error(`${smokeName}: Star bypassed the missing third tribute`);
+    }
+    await finishPlayerTurn(ctx);
+  }
+  await waitForSmoke(
+    () => ctx.state.ai.field.some((card) => card?.id === "trio-star-herald"),
+    `${smokeName}: Star is summoned`,
+    32000
+  );
+  const { auditAscensionStarProgress, summarizeAscensionDuel } = await import('./finale-balance-audit.js');
+  const report = summarizeAscensionDuel(ctx.state.gameEvents, initialState.cards);
+  const star = report.deployments.find(({ god }) => god === "trio-star-herald");
+  const expectedTurn = cutTribute ? 2 : 1;
+  const tokens = star?.tributes.filter(({ kind }) => kind === "token").length;
+  if (star?.aiTurn !== expectedTurn || star.tributes.length !== 3 || tokens !== (cutTribute ? 2 : 0) ||
+    report.convergences || !ctx.state.ai.field.some((card) => card?.uid === moon.uid)) {
+    throw new Error(`${smokeName}: incorrect Star timing or tribute sources ${JSON.stringify(report)}`);
+  }
+  const progress = auditAscensionStarProgress(initialState, ctx.state.gameEvents);
+  const firstLegalTurn = progress.turns.find(({ samples }) => samples.some(({ status }) => status === "legal"))?.aiTurn;
+  const summonTurn = progress.turns.find(({ aiTurn }) => aiTurn === expectedTurn);
+  if (firstLegalTurn !== expectedTurn || progress.starSummonedAiTurn !== expectedTurn ||
+    summonTurn?.sparkSplitActivations !== Number(cutTribute) ||
+    (cutTribute && !summonTurn.samples.some(({ sparkSplit }) => sparkSplit === "legal")) ||
+    (cutTribute && !progress.turns[0]?.samples.some(({ starInHand, tributeCandidates, normalSummonAvailable }) =>
+      starInHand && tributeCandidates.length === 2 && normalSummonAvailable))) {
+    throw new Error(`${smokeName}: audit did not explain the delayed Star window ${JSON.stringify(progress)}`);
+  }
+  setSmokeStatus("passed", `Star AI turn ${star.aiTurn}, ${tokens} token tributes`);
+}
+
+async function runTrioStarPressuredRebuildSmoke(ctx) {
+  const smokeName = "trio-star-pressured-rebuild";
+  setSmokeStatus("running", smokeName);
+  await startSmokeDuel(ctx, "trioStarPressuredRebuild");
+  const cards = buildEngineStateFromUiState(ctx.state).cards;
+  await finishPlayerTurn(ctx);
+  await waitForSmoke(() => ctx.state.ai.field.some((card) => card?.id === "trio-star-herald"), `${smokeName}: Star follows Split`, 32000);
+
+  const decision = ctx.aiSpellDecisions.find(({ aiTurn, timing }) => aiTurn === 1 && timing === "beforeSummon");
+  const { summarizeAscensionDuel } = await import('./finale-balance-audit.js');
+  const report = summarizeAscensionDuel(ctx.state.gameEvents, cards);
+  const star = report.deployments.find(({ god }) => god === "trio-star-herald");
+  if (decision?.goal !== "survive" || decision.splitScore !== 94 || decision.selected?.cardId !== "spark-split" ||
+    star?.aiTurn !== 1 || star.tributes.length !== 3 || star.tributes.filter(({ kind }) => kind === "token").length !== 2 ||
+    report.convergences) {
+    throw new Error(`${smokeName}: expected Split to complete the first Star summon ${JSON.stringify({ decision, star })}`);
+  }
+  setSmokeStatus("passed", "survive scores Split 94 and Star deploys on AI turn 1");
 }
 
 async function runTrioAdaptiveCounterBasicSmoke(ctx) {
@@ -2404,7 +2496,22 @@ async function runFusionReadabilityBasicSmoke(ctx) {
   setSmokeStatus("passed", "fusion-readability-basic");
 }
 
-async function runFusionOcclusionSmoke(ctx) {
+function assertShortMaterialControls(ctx, summary, canConfirm) {
+  const { choiceActions, compactChoiceText, choiceConfirmBtn, choiceCancelBtn } = ctx.els;
+  if (!compactChoiceText.textContent.includes(summary) || (!choiceConfirmBtn.disabled) !== canConfirm || choiceCancelBtn.disabled) {
+    throw new Error(`short material picker: expected ${summary} with confirm ${canConfirm ? "enabled" : "disabled"}`);
+  }
+  const panel = choiceActions.getBoundingClientRect();
+  for (const element of [compactChoiceText, choiceConfirmBtn, choiceCancelBtn]) {
+    const box = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    if (!box.height || box.top < panel.top || box.bottom > panel.bottom + 1 || !element.contains(hit)) {
+      throw new Error(`short material picker: ${element.id} is clipped at ${window.innerWidth}×${window.innerHeight}`);
+    }
+  }
+}
+
+async function runFusionOcclusionSmoke(ctx, { shortLandscape = false } = {}) {
   setSmokeStatus("running", "fusion-occlusion");
   await startSmokeDuel(ctx, "fusionMixedMaterials");
   clickSmokeElement(handCard(ctx.els, "starforge-fusion"), "fusion-occlusion: select fusion spell");
@@ -2416,6 +2523,7 @@ async function runFusionOcclusionSmoke(ctx) {
       ctx.els.choiceActions?.classList.contains("single-choice"),
     "fusion-occlusion: unique combination starts compact"
   );
+  if (shortLandscape) assertShortMaterialControls(ctx, "素材 2 / 2 · 已齐备", true);
   clickSmokeElementCenter(fieldCard(ctx.els, "player", "ember-drake"), "fusion-occlusion: expand material selection");
   await waitForSmoke(
     () => ctx.state.pendingFusion?.selectedIndexes?.length === 0 &&
@@ -2442,12 +2550,19 @@ async function runFusionOcclusionSmoke(ctx) {
     }
   };
   assertClear("expanded");
+  if (shortLandscape) {
+    assertShortMaterialControls(ctx, "素材 1 / 2 · 还缺 赤焰幼龙", false);
+    clickSmokeElementCenter(handCard(ctx.els, "gale-mage")?.querySelector(".card-name"), "fusion-occlusion: deselect hand material");
+    assertShortMaterialControls(ctx, "素材 0 / 2 · 还缺 赤焰幼龙、疾风术士", false);
+    clickSmokeElementCenter(handCard(ctx.els, "gale-mage")?.querySelector(".card-name"), "fusion-occlusion: restore hand material");
+  }
   clickSmokeElement(fieldCard(ctx.els, "player", "ember-drake"), "fusion-occlusion: restore field material");
   await waitForSmoke(
     () => ctx.state.pendingFusion?.selectedIndexes?.length === 1 &&
       ctx.state.pendingFusion?.selectedHandUids?.length === 1,
     "fusion-occlusion: field material restored"
   );
+  if (shortLandscape) assertShortMaterialControls(ctx, "素材 2 / 2 · 已齐备", true);
   clickSmokeElement(ctx.els.choiceConfirmBtn, "fusion-occlusion: confirm fusion summon");
   await waitForSmoke(
     () => ctx.state.player.field.some((card) => card?.id === "flare-gale-archon") &&
@@ -2621,6 +2736,68 @@ async function runGraveTargetReadabilityBasicSmoke(ctx) {
   setSmokeStatus("passed", smokeName);
 }
 
+async function runShortLandscapeTargetPickerSmoke(ctx) {
+  const smokeName = "short-landscape-target-picker-basic";
+  setSmokeStatus("running", smokeName);
+  await startSmokeDuel(ctx, "protagonistComebackChallenge");
+  const { choiceActions, choiceConfirmBtn, choiceCancelBtn, compactChoiceText, graveTargets, cardModal, zoomClose } = ctx.els;
+  const targetCard = (id) => graveTargetCard(ctx.els, id);
+  const openRevive = async () => {
+    clickSmokeElementCenter(handCard(ctx.els, "starwake-recall"), `${smokeName}: open the spell`);
+    await waitForSmoke(
+      () => !graveTargets.hidden && choiceConfirmBtn.disabled && targetCard("astral-comet-ace"),
+      `${smokeName}: both targets available before selection`
+    );
+  };
+
+  clickSmokeElementCenter(handCard(ctx.els, "dawn-edge"), `${smokeName}: open a sole field target`);
+  await waitForSmoke(
+    () => choiceActions.classList.contains("single-target") && !choiceConfirmBtn.disabled,
+    `${smokeName}: sole field target is ready`
+  );
+  if (!compactChoiceText.getClientRects().length || !compactChoiceText.textContent.includes("星火信使")) {
+    throw new Error(`${smokeName}: compact confirmation did not name the locked field target`);
+  }
+  clickSmokeElementCenter(choiceCancelBtn, `${smokeName}: cancel the sole field target`);
+
+  await openRevive();
+  clickSmokeElementCenter(targetCard("spark-runner"), `${smokeName}: select one grave target`);
+  const detail = targetCard("astral-comet-ace").parentElement.querySelector(".target-option-detail");
+  const listOverflows = graveTargets.scrollHeight > graveTargets.clientHeight + 1;
+  clickSmokeElementCenter(detail, `${smokeName}: open details for the other target`);
+  const scrollTop = graveTargets.scrollTop;
+  if (!cardModal.classList.contains("show") || document.activeElement !== zoomClose || (listOverflows && scrollTop <= 0)) {
+    throw new Error(`${smokeName}: details should open from the target list and focus the return control`);
+  }
+  const detailPanel = cardModal.querySelector(".card-zoom");
+  detailPanel.scrollTop = detailPanel.scrollHeight;
+  const returnRect = zoomClose.getBoundingClientRect();
+  if (!zoomClose.contains(document.elementFromPoint(returnRect.left + returnRect.width / 2, returnRect.top + returnRect.height / 2))) {
+    throw new Error(`${smokeName}: the return control must stay reachable when the details scroll`);
+  }
+  clickSmokeElementCenter(zoomClose, `${smokeName}: return to the scrolled target list`);
+  if (cardModal.classList.contains("show") || document.activeElement !== detail || graveTargets.scrollTop !== scrollTop ||
+      !targetCard("spark-runner").classList.contains("target-selected") || choiceConfirmBtn.disabled ||
+      !compactChoiceText.textContent.includes("星火信使")) {
+    throw new Error(`${smokeName}: returning must preserve scroll, target, and focus`);
+  }
+  clickSmokeElementCenter(choiceCancelBtn, `${smokeName}: cancel the selected target`);
+  if (ctx.state.pendingTarget || !choiceActions.hidden ||
+      !handCard(ctx.els, "starwake-recall") || ctx.state.player.grave.length !== 2) {
+    throw new Error(`${smokeName}: canceling the picker must leave both cards and the spell in place`);
+  }
+
+  await openRevive();
+  clickSmokeElementCenter(targetCard("astral-comet-ace"), `${smokeName}: choose ace from the list`);
+  clickSmokeElementCenter(choiceConfirmBtn, `${smokeName}: confirm the revival`);
+  await waitForSmoke(
+    () => !ctx.state.pendingTarget && ctx.state.player.field.some((card) => card?.id === "astral-comet-ace") &&
+      ctx.state.player.grave.some((card) => card?.id === "spark-runner"),
+    `${smokeName}: only the confirmed target leaves the grave`
+  );
+  setSmokeStatus("passed", `${window.innerWidth}×${window.innerHeight}, restored target list at ${scrollTop}px`);
+}
+
 async function runMechanicsRegressionBasicSmoke(ctx) {
   setSmokeStatus("running", "mechanics-regression-basic");
   await startSmokeDuel(ctx, "splitToken");
@@ -2652,7 +2829,7 @@ async function runMechanicsRegressionBasicSmoke(ctx) {
   setSmokeStatus("passed", "mechanics-regression-basic");
 }
 
-async function runTributeSummonDoubleSmoke(ctx) {
+async function runTributeSummonDoubleSmoke(ctx, { shortLandscape = false } = {}) {
   setSmokeStatus("running", "tribute-summon-double");
   await startSmokeDuel(ctx, "tributeSummonDouble");
   if (ctx.state.player.field[0]?.id !== "spark-runner" || ctx.state.player.field[1]?.id !== "lumen-gearlet") {
@@ -2667,6 +2844,19 @@ async function runTributeSummonDoubleSmoke(ctx) {
       !ctx.els.choiceConfirmBtn.disabled,
     "tribute-summon-double: both required tributes selected by default"
   );
+  if (shortLandscape) {
+    assertShortMaterialControls(ctx, "祭品 2 / 2 · 已齐备", true);
+    clickSmokeElementCenter(fieldCard(ctx.els, "player", "spark-runner"), "tribute-summon-double: remove an auto-selected tribute");
+    assertShortMaterialControls(ctx, "祭品 1 / 2 · 还差 1 只", false);
+    clickSmokeElementCenter(ctx.els.choiceCancelBtn, "tribute-summon-double: cancel before summoning");
+    if (ctx.state.pendingTribute || !handCard(ctx.els, "starfall-colossus") ||
+        ctx.state.player.field.filter(Boolean).length !== 2 || countGameEvents(ctx.state, "CARD_TRIBUTED")) {
+      throw new Error("tribute-summon-double: cancel must preserve both tributes and the hand card");
+    }
+    clickSmokeElementCenter(handCard(ctx.els, "starfall-colossus"), "tribute-summon-double: select the same monster again");
+    clickSmokeElementCenter(ctx.els.choiceConfirmBtn, "tribute-summon-double: resume tribute selection");
+    assertShortMaterialControls(ctx, "祭品 2 / 2 · 已齐备", true);
+  }
   clickSmokeElement(ctx.els.choiceConfirmBtn, "tribute-summon-double: confirm tribute summon");
   await waitForSmoke(
     () => ctx.state.player.field[0]?.id === "starfall-colossus" &&
@@ -2729,7 +2919,8 @@ async function runDivineSummonSmoke(ctx) {
   if (!resultLink) throw new Error("divine-summon: public log should expose divine monster detail link");
   clickSmokeElement(resultLink, "divine-summon: open divine monster detail from log");
   await assertCardDetailModal(ctx, divineCard, "divine-summon");
-  if (!ctx.els.cardModal.textContent.includes("召唤需求：3 只祭品") || !ctx.els.cardModal.textContent.includes("攻击：4000")) {
+  const detailText = ctx.els.zoomMeta.textContent;
+  if (!detailText.includes("召唤需求：3 只祭品") || !detailText.includes(`ATK ${divineCard.atk} / DEF ${divineCard.def}`)) {
     throw new Error("divine-summon: detail should include three-tribute requirement and full stats");
   }
   clickSmokeElement(ctx.els.zoomClose, "divine-summon: close divine detail");
@@ -3109,7 +3300,7 @@ async function runFusionMixedMaterialsSmoke(ctx) {
   setSmokeStatus("passed", "fusion-mixed-materials");
 }
 
-async function runFusionResultChoiceSmoke(ctx) {
+async function runFusionResultChoiceSmoke(ctx, { shortLandscape = false } = {}) {
   setSmokeStatus("running", "fusion-result-choice");
   await startSmokeDuel(ctx, "fusionResultChoice");
   const resultDefinition = cloneCardById("tempest-aegis-archon");
@@ -3140,7 +3331,12 @@ async function runFusionResultChoiceSmoke(ctx) {
   }
 
   const defensiveChoice = ctx.els.fusionResultChoices.querySelector('[data-card-id="tempest-aegis-archon"]');
-  clickSmokeElement(defensiveChoice, "fusion-result-choice: choose defensive result");
+  if (shortLandscape) {
+    assertShortMaterialControls(ctx, "选择融合结果", false);
+    clickSmokeElementCenter(defensiveChoice, "fusion-result-choice: scroll to and choose the defensive result");
+  } else {
+    clickSmokeElement(defensiveChoice, "fusion-result-choice: choose defensive result");
+  }
   await waitForSmoke(
     () => ctx.state.pendingFusion?.resultId === "tempest-aegis-archon" &&
       ctx.els.fusionResultChoices?.querySelector('[data-card-id="tempest-aegis-archon"]')?.classList.contains("selected") &&
@@ -3151,6 +3347,7 @@ async function runFusionResultChoiceSmoke(ctx) {
     6000
   );
   assertPendingSelection(ctx, "fusion", "fusion-result-choice: material selection");
+  if (shortLandscape) assertShortMaterialControls(ctx, "素材 2 / 2 · 已齐备", true);
   if (!ctx.els.fusionPreviewName?.textContent.includes(resultDefinition.name) ||
       !ctx.els.fusionPreviewStats?.textContent.includes("ATK 2000") ||
       !ctx.els.fusionPreviewStats?.textContent.includes("DEF 2600")) {
@@ -3161,7 +3358,8 @@ async function runFusionResultChoiceSmoke(ctx) {
       ctx.els.choiceConfirmBtn.disabled) {
     throw new Error("fusion-result-choice: selected result should expose its locked material combination");
   }
-  clickSmokeElement(ctx.els.fusionPreviewDetail, "fusion-result-choice: open selected result detail");
+  const clickResultDetail = shortLandscape ? clickSmokeElementCenter : clickSmokeElement;
+  clickResultDetail(ctx.els.fusionPreviewDetail, "fusion-result-choice: open selected result detail");
   await assertCardDetailModal(ctx, resultDefinition, "fusion-result-choice-preview");
   clickSmokeElement(ctx.els.zoomClose, "fusion-result-choice: close selected result detail");
   await waitForSmoke(() => !ctx.els.cardModal.classList.contains("show"), "fusion-result-choice: preview detail closes");
@@ -3573,6 +3771,9 @@ async function runLandscapeHandChoiceFitBasicSmoke(ctx) {
   const selectedCard = handCard(ctx.els, "guard-sigil");
   if (!hand || !handPanel || !selectedCard) {
     throw new Error("landscape-hand-choice-fit-basic: required hand regions are missing");
+  }
+  if (getComputedStyle(hand).scrollSnapType !== "none") {
+    throw new Error("landscape-hand-choice-fit-basic: the short hand must be able to stop between adjacent cards");
   }
 
   clickSmokeElement(selectedCard, "landscape-hand-choice-fit-basic: select guard sigil");
@@ -6646,6 +6847,27 @@ function finaleAutopilotSignature(state) {
   ]);
 }
 
+function ascensionRebuildCheckpoint(state, aiTurns) {
+  function duelistSnapshot(duelist) {
+    return {
+      lp: duelist.lp,
+      deck: cardIds(duelist.deck),
+      hand: cardIds(duelist.hand),
+      grave: cardIds(duelist.grave),
+      traps: cardIds(duelist.traps),
+      field: duelist.field.map((card) => card && {
+        id: card.id,
+        mode: card.mode,
+        tempAtk: card.tempAtk,
+        tempDef: card.tempDef,
+        battleWear: card.battleWear,
+        destructionProtectionUsed: card.destructionProtectionUsed
+      })
+    };
+  }
+  return { aiTurns, player: duelistSnapshot(state.player), ai: duelistSnapshot(state.ai) };
+}
+
 function emptyPlayerFieldSlotEl(els) {
   for (let index = 0; index < 5; index += 1) {
     const slot = fieldSlot(els, "player", index);
@@ -6781,13 +7003,24 @@ async function autopilotPlayHandCard(ctx, smokeName) {
   return false;
 }
 
-async function autopilotAttack(ctx, smokeName) {
+async function autopilotAttack(ctx, smokeName, {
+  avoidLosingAttacks = false,
+  allowDirect = true,
+  allowTarget = () => true
+} = {}) {
   if (!ctx.currentPlayerActions().attack) return false;
-  const attacker = (ctx.state.player.field || []).find((card) =>
-    card && !card.used && (card.mode || "attack") !== "defense"
-  );
+  const ready = ctx.state.player.field.filter((card) => card && !card.used && card.mode !== "defense");
+  const opponent = ctx.state.ai.field.filter(Boolean);
+  if (!allowDirect && !opponent.length) return false;
+  const canRemove = (attacker, target) => {
+    const outcome = describeBattleOutcome(attacker, target);
+    return allowTarget(target) && outcome.destroysTarget && !outcome.destroysAttacker;
+  };
+  const attacker = avoidLosingAttacks && opponent.length
+    ? ready.find((card) => opponent.some((target) => canRemove(card, target)))
+    : ready[0];
   if (!attacker) return false;
-  const attackerEl = fieldCard(ctx.els, "player", attacker.id);
+  const attackerEl = fieldSlot(ctx.els, "player", ctx.state.player.field.indexOf(attacker))?.querySelector(".card");
   if (!attackerEl) return false;
   const battlesBefore = countGameEvents(ctx.state, "BATTLE_RESOLVED");
   const cancelsBefore = countGameEvents(ctx.state, "ATTACK_CANCELED");
@@ -6799,10 +7032,11 @@ async function autopilotAttack(ctx, smokeName) {
     `${smokeName}: attack targets for ${attacker.id}`,
     8000
   );
-  const target = ctx.els.aiField?.querySelector(".attack-target");
+  const target = [...ctx.els.aiField.querySelectorAll(".slot.attack-target")].find((element) =>
+    !avoidLosingAttacks || opponent.some((card) => card.uid === element.dataset.cardUid && canRemove(attacker, card)));
   if (target) {
-    clickSmokeElement(target, `${smokeName}: attack ${target.dataset.cardId || "target"}`);
-  } else if (ctx.els.aiPanel?.classList.contains("direct-target")) {
+    clickSmokeElement(target.querySelector(".card"), `${smokeName}: attack target`);
+  } else if (allowDirect && ctx.els.aiPanel?.classList.contains("direct-target")) {
     clickSmokeElement(ctx.els.aiPanel, `${smokeName}: direct attack`);
   } else {
     return false;
@@ -6819,24 +7053,39 @@ async function autopilotAttack(ctx, smokeName) {
   return true;
 }
 
-async function runFinaleAutopilotSmoke(ctx) {
-  const smokeName = "finale-autopilot";
+async function runFinaleAutopilotSmoke(ctx, { smokeName = "finale-autopilot", openingAttack, rebuildAttack, observeLateGame = false } = {}) {
+  const ascension = openingAttack !== undefined;
+  const observeRebuild = rebuildAttack !== undefined;
   setSmokeStatus("running", smokeName);
-  await startSmokeDuel(ctx, "protagonistTrioOmegaFull");
+  await startSmokeDuel(ctx, ascension ? "protagonistTrioOmegaAscension" : "protagonistTrioOmegaFull");
+  const initialState = ascension ? buildEngineStateFromUiState(ctx.state) : null;
+  const initialLp = ascension ? { player: ctx.state.player.lp, ai: ctx.state.ai.lp } : null;
+  const initialOpponentDraws = ctx.state.gameEvents.filter((event) => event.type === "CARDS_DRAWN" && event.playerId === "ai")
+    .reduce((total, event) => total + event.count, 0);
+  const fixedDrawsRemaining = scenarioSetups.protagonistTrioOmegaAscension.aiDeckShuffleRange[0] - initialOpponentDraws;
+  const tailCardIds = new Set(ascension ? ctx.state.ai.deck.slice(fixedDrawsRemaining).map((card) => card.uid) : []);
+  const timeLimit = observeLateGame ? 560000 : observeRebuild ? 340000 : ascension ? 220000 : 50000;
   const startedAt = Date.now();
   let idle = 0;
   let lastSignature = finaleAutopilotSignature(ctx.state);
   let steps = 0;
   let playerTurns = 0;
+  let rebuildStop = null;
+  let rebuildCheckpoint = null;
 
   while (!ctx.state.gameOver) {
     steps += 1;
     if (steps > 500) throw new Error(`${smokeName}: step limit. ${smokeDebug(ctx)}`);
-    if (Date.now() - startedAt > 50000) throw new Error(`${smokeName}: time limit. ${smokeDebug(ctx)}`);
+    if (Date.now() - startedAt > timeLimit) throw new Error(`${smokeName}: time limit. ${smokeDebug(ctx)}`);
     if (await respondToOpenChain(ctx, smokeName)) continue;
+    if (ascension && ctx.els.aiRevealModal?.classList.contains("show") && !ctx.els.aiRevealContinue.disabled) {
+      clickSmokeElement(ctx.els.aiRevealContinue, `${smokeName}: continue opponent reveal`);
+      continue;
+    }
     if (ctx.state.turn !== "player") {
       await waitForSmoke(
-        () => ctx.state.turn === "player" || ctx.state.gameOver || ctx.els.chainModal?.classList.contains("show"),
+        () => ctx.state.turn === "player" || ctx.state.gameOver || ctx.els.chainModal?.classList.contains("show") ||
+          (ascension && ctx.els.aiRevealModal?.classList.contains("show") && !ctx.els.aiRevealContinue.disabled),
         `${smokeName}: rival turn resolves :: ${smokeDebug(ctx)}`,
         25000
       );
@@ -6850,10 +7099,44 @@ async function runFinaleAutopilotSmoke(ctx) {
       );
       continue;
     }
+    if (ascension && ctx.state.presentationBusy) {
+      await waitForSmoke(
+        () => !ctx.state.presentationBusy || ctx.els.chainModal?.classList.contains("show") || ctx.state.gameOver,
+        `${smokeName}: wait for the battlefield to unlock`,
+        12000
+      );
+      continue;
+    }
+    if (observeRebuild) {
+      const rivalEvents = ctx.state.gameEvents.filter((event) => event.playerId === "ai");
+      const rivalTurns = rivalEvents.filter((event) => event.type === "TURN_STARTED").length;
+      if (!rebuildCheckpoint && rivalEvents.some((event) => event.type === "MONSTER_SUMMONED" &&
+        event.summonType === "tribute" && eventReferencesTemplate(event, "trio-moon-warden"))) {
+        rebuildCheckpoint = ascensionRebuildCheckpoint(ctx.state, rivalTurns);
+      }
+      if (observeLateGame) {
+        if (rivalTurns >= 20) rebuildStop = "observation-limit";
+      } else {
+        const tailDrawn = rivalEvents.some((event) => event.type === "CARDS_DRAWN" && event.cardIds.some((id) => tailCardIds.has(id)));
+        const starDeployed = rivalEvents.some((event) => event.type === "MONSTER_SUMMONED" &&
+          event.summonType === "tribute" && eventReferencesTemplate(event, "trio-star-herald"));
+        if (starDeployed && tailDrawn) rebuildStop = "star-and-tail-observed";
+        else if (rivalTurns >= 12) rebuildStop = "observation-limit";
+      }
+      if (rebuildStop) break;
+    }
     if (await resolveAutopilotTribute(ctx, smokeName)) continue;
     if (await resolveAutopilotTarget(ctx, smokeName)) continue;
     if (await autopilotPlayHandCard(ctx, smokeName)) continue;
-    if (await autopilotAttack(ctx, smokeName)) continue;
+    const opening = ascension && !ctx.state.gameEvents.some((event) => event.type === "TURN_STARTED" && event.playerId === "ai");
+    const moonDeployed = observeRebuild && ctx.state.gameEvents.some((event) =>
+      event.type === "MONSTER_SUMMONED" && event.playerId === "ai" && event.summonType === "tribute" &&
+      eventReferencesTemplate(event, "trio-moon-warden"));
+    if ((!opening || openingAttack) && await autopilotAttack(ctx, smokeName, {
+      avoidLosingAttacks: ascension,
+      allowDirect: !moonDeployed,
+      allowTarget: (card) => !moonDeployed || rebuildAttack || card.archetype === "三曜神格"
+    })) continue;
     const signature = finaleAutopilotSignature(ctx.state);
     if (signature === lastSignature) {
       idle += 1;
@@ -6868,10 +7151,12 @@ async function runFinaleAutopilotSmoke(ctx) {
       if (ctx.els.endTurnBtn?.disabled) {
         throw new Error(`${smokeName}: cannot end turn. ${smokeDebug(ctx)}`);
       }
+      const eventStart = ctx.state.gameEvents.length;
       clickSmokeElement(ctx.els.endTurnBtn, `${smokeName}: end turn`);
       await waitForSmoke(
-        () => ctx.state.turn === "ai" || ctx.state.gameOver,
-        `${smokeName}: turn passes`,
+        () => ctx.state.gameOver || ctx.state.turn === "ai" || ctx.state.gameEvents.slice(eventStart)
+          .some((event) => event.type === "TURN_STARTED" && event.playerId === "ai"),
+        () => `${smokeName}: turn passes. ${smokeDebug(ctx)}`,
         10000
       );
       playerTurns += 1;
@@ -6880,6 +7165,25 @@ async function runFinaleAutopilotSmoke(ctx) {
     throw new Error(`${smokeName}: unhandled player state. ${smokeDebug(ctx)}`);
   }
 
+  if (ascension) {
+    const { auditAscensionStarProgress, summarizeAscensionDuel } = await import('./finale-balance-audit.js');
+    const report = summarizeAscensionDuel(ctx.state.gameEvents, initialState.cards, { tailCardIds });
+    if (!report.winner && !rebuildStop) throw new Error(`${smokeName}: duel ended without GAME_OVER_DECLARED`);
+    if (report.openingTributeBodiesDestroyed !== Number(openingAttack)) {
+      throw new Error(`${smokeName}: first-turn tribute disruption did not match the chosen line`);
+    }
+    if ((!observeLateGame && report.convergences) || report.deployments.some(({ tributes }) =>
+      tributes.length !== 3 || tributes.some(({ cardId }) => cloneCardById(cardId)?.archetype === "三曜神格")
+    )) throw new Error(`${smokeName}: unexpected trio deployment ${JSON.stringify(report)}`);
+    const rebuild = observeRebuild ? {
+      rebuildStop: rebuildStop || "game-over",
+      rebuildCheckpoint,
+      starProgress: auditAscensionStarProgress(initialState, ctx.state.gameEvents, { tailCardIds }),
+      aiSpellDecisions: ctx.aiSpellDecisions
+    } : {};
+    setSmokeStatus("passed", encodeURIComponent(JSON.stringify({ initialLp, ...report, ...rebuild })));
+    return;
+  }
   const winner = ctx.state.gameOverWinner || "none";
   const logTail = (ctx.state.log || []).slice(-5).map(logEntryMessage).join(" | ");
   setSmokeStatus(
@@ -8317,8 +8621,45 @@ async function runChainAttackReentrySmoke(ctx) {
   setSmokeStatus("passed", "chain-attack-reentry");
 }
 
-async function runChainWeakenResolutionSmoke(ctx) {
-  setSmokeStatus("running", "chain-weaken-resolution");
+async function runShortLandscapeTrapDeclineSmoke(ctx) {
+  const smokeName = "short-landscape-trap-decline-basic";
+  setSmokeStatus("running", smokeName);
+  await startSmokeDuel(ctx, "trapChoice");
+  ctx.state.ai.hand = [];
+  ctx.state.ai.deck = [];
+  const lpBefore = ctx.state.player.lp;
+  await finishPlayerTurn(ctx);
+  const { chainModal, chainChoices, chainCompactText, chainTimer, chainYes, chainNo, attackResponseNotice } = ctx.els;
+  await waitForSmoke(() => chainModal.classList.contains("show"), `${smokeName}: response opens`, 16000);
+  const choicesRect = chainChoices.getBoundingClientRect();
+  const footerRect = chainNo.getBoundingClientRect();
+  if (choicesRect.height < 88 || choicesRect.bottom > footerRect.top || footerRect.bottom > window.innerHeight ||
+      chainYes.getBoundingClientRect().bottom > window.innerHeight || !chainYes.disabled ||
+      !chainCompactText.textContent.includes("→ 我方玩家") || chainTimer.hidden ||
+      !chainTimer.getBoundingClientRect().height || !/^\d+s$/.test(chainTimer.textContent)) {
+    throw new Error(`${smokeName}: both candidates, attack context, timer and footer must fit in the dock`);
+  }
+  clickSmokeElementCenter(chainChoiceButton(ctx.els, "void-lock"), `${smokeName}: select the second trap`);
+  if (chainYes.disabled || chainChoiceButton(ctx.els, "void-lock").getAttribute("aria-pressed") !== "true") {
+    throw new Error(`${smokeName}: tapping a candidate should enable activation without spending it`);
+  }
+  clickSmokeElementCenter(chainNo, `${smokeName}: decline the response`);
+  await waitForSmoke(() => !attackResponseNotice.hidden, `${smokeName}: decline notice`);
+  if (!attackResponseNotice.textContent.includes("已放弃响应 · 攻击继续") || ctx.state.player.lp !== lpBefore ||
+      countGameEvents(ctx.state, "BATTLE_RESOLVED") !== 0 || countGameEvents(ctx.state, "CHAIN_LINK_ADDED") !== 0) {
+    throw new Error(`${smokeName}: the decline notice must precede battle damage`);
+  }
+  await waitForSmoke(() => ctx.state.player.lp === lpBefore - 1800, `${smokeName}: direct attack lands`, 12000);
+  if (!attackResponseNotice.hidden || countGameEvents(ctx.state, "BATTLE_RESOLVED") !== 1 ||
+      !["mirror-snare", "void-lock"].every((id) => ctx.state.player.traps.some((card) => card?.id === id))) {
+    throw new Error(`${smokeName}: decline must preserve both traps and settle one attack`);
+  }
+  setSmokeStatus("passed", `${window.innerWidth}×${window.innerHeight}, 1800 LP`);
+}
+
+async function runChainWeakenResolutionSmoke(ctx, { shortLandscape = false } = {}) {
+  const smokeName = shortLandscape ? "short-landscape-trap-resolution-basic" : "chain-weaken-resolution";
+  setSmokeStatus("running", smokeName);
   await startSmokeDuel(ctx, "chain");
   ctx.state.ai.hand = [];
   ctx.state.ai.deck = [];
@@ -8328,13 +8669,26 @@ async function runChainWeakenResolutionSmoke(ctx) {
   clickSmokeElement(handCard(ctx.els, "weakening-web"), "选择弱化力场");
   clickSmokeElement(ctx.els.playerTraps.querySelector(".trap-slot.empty"), "盖放弱化力场");
   await waitForSmoke(() => ctx.state.player.traps.some((card) => card?.id === "weakening-web"), "弱化力场盖放成功");
-  const aiLpBefore = ctx.state.ai.lp;
   await finishPlayerTurn(ctx);
   await waitForSmoke(() => ctx.els.chainModal.classList.contains("show"), "弱化力场响应窗口", 16000);
+  const aiLpBefore = ctx.state.ai.lp;
   if (!ctx.els.chainText.textContent.includes("弱化力场")) {
     throw new Error("弱化力场响应提示缺少陷阱名称");
   }
-  clickSmokeElement(ctx.els.chainYes, "确认发动弱化力场");
+  const { chainYes, attackResponseNotice } = ctx.els;
+  if (shortLandscape) {
+    await waitForSmoke(() => chainYes.getBoundingClientRect().bottom <= window.innerHeight, "响应按钮进入视口");
+    clickSmokeElementCenter(chainYes, "确认发动弱化力场");
+    await waitForSmoke(() => !attackResponseNotice.hidden, "连锁结算提示");
+    const resolvedChains = countGameEvents(ctx.state, "CHAIN_RESOLVED");
+    const resolvedBattles = countGameEvents(ctx.state, "BATTLE_RESOLVED");
+    if (!attackResponseNotice.textContent.includes("弱化力场 · 效果已结算 · 攻击继续") ||
+        ctx.state.ai.lp !== aiLpBefore || resolvedChains !== 1 || resolvedBattles !== 0) {
+      throw new Error(`${smokeName}: unexpected outcome before damage (${attackResponseNotice.textContent}, ${ctx.state.ai.lp}/${aiLpBefore} LP, ${resolvedChains} chains, ${resolvedBattles} battles)`);
+    }
+  } else {
+    clickSmokeElement(chainYes, "确认发动弱化力场");
+  }
   await waitForSmoke(
     () => !ctx.state.ai.field.some((card) => card?.id === "sky-raider") &&
       ctx.state.player.field.some((card) => card?.id === "gale-mage") &&
@@ -8354,7 +8708,10 @@ async function runChainWeakenResolutionSmoke(ctx) {
   if (!audit.ok) {
     throw new Error(`弱化力场结算日志审计失败：${audit.issues.map((issue) => issue.message).join(" / ")}`);
   }
-  setSmokeStatus("passed", "chain-weaken-resolution");
+  if (shortLandscape && (ctx.state.ai.lp !== aiLpBefore - 150 || !attackResponseNotice.hidden)) {
+    throw new Error(`${smokeName}: the correct damage should replace the response notice at impact`);
+  }
+  setSmokeStatus("passed", smokeName);
 }
 
 async function runAiCounterChainSmoke(ctx) {
@@ -8602,10 +8959,10 @@ async function runTripleCounterChainSmoke(ctx) {
   await waitForSmoke(
     () => ctx.els.chainModal.classList.contains("show") &&
       ctx.els.chainText.textContent.includes("反击阵列") &&
-      ctx.els.chainStatus?.textContent.includes("将加入 CL1") &&
-      ctx.els.chainYes.textContent.includes("CL1") &&
+      ctx.els.chainStatus?.textContent.includes("已自动选中") &&
+      ctx.els.chainYes.textContent.includes("反击阵列") &&
       !ctx.els.chainYes.disabled,
-    `triple-counter-chain: first response opens. ${smokeDebug(ctx)}`,
+    () => `triple-counter-chain: first response opens. ${smokeDebug(ctx)}`,
     16000
   );
   clickSmokeElement(ctx.els.chainYes, "triple-counter-chain: activate chain one");
@@ -8687,10 +9044,17 @@ async function runChainResolutionReviewSmoke(ctx) {
   clickSmokeElement(ctx.els.chainYes, "chain-resolution-review: activate chain three");
 
   await waitForSmoke(
-    () => !ctx.els.chainHistoryToggle?.hidden && countGameEvents(ctx.state, "CHAIN_RESOLVED") === 1,
-    `chain-resolution-review: completed chain becomes reviewable. ${smokeDebug(ctx)}`,
+    () => !ctx.els.chainHistoryToggle?.hidden && countGameEvents(ctx.state, "CHAIN_RESOLVED") === 1 &&
+      countGameEvents(ctx.state, "ATTACK_CANCELED") === 1,
+    () => `chain-resolution-review: completed chain becomes reviewable. ${smokeDebug(ctx)}`,
     20000
   );
+  const drawer = document.querySelector("#timelineDrawer");
+  const drawerToggle = document.querySelector("#timelineDrawerToggle");
+  const docked = drawer.classList.contains("is-docked");
+  if (!docked) clickSmokeElementCenter(drawerToggle, "chain-resolution-review: open battle records");
+  await waitForSmoke(() => drawer.getAttribute("aria-hidden") === "false" && Number(getComputedStyle(drawer).opacity) > 0.99,
+    "chain-resolution-review: records are visible");
   clickSmokeElementCenter(ctx.els.chainHistoryToggle, "chain-resolution-review: expand history");
   await waitForSmoke(
     () => !ctx.els.chainHistoryList.hidden &&
@@ -8707,11 +9071,51 @@ async function runChainResolutionReviewSmoke(ctx) {
     throw new Error(`chain-resolution-review: result history is incomplete: ${historyText}`);
   }
 
-  const cardLink = ctx.els.chainHistoryList.querySelector('.chain-history-card[data-card-id="chain-nullifier"]');
+  const portrait = window.matchMedia("(max-width: 720px) and (orientation: portrait)").matches;
+  if (portrait) {
+    const timeline = ctx.els.timeline.getBoundingClientRect();
+    const history = ctx.els.chainHistoryList.getBoundingClientRect();
+    const fontSize = () => getComputedStyle(ctx.els.timeline.querySelector(".timeline-text")).fontSize;
+    if (timeline.height < Math.min(150, Math.floor(window.innerHeight / 4)) ||
+        history.bottom > timeline.top || timeline.bottom > window.innerHeight || fontSize() !== "14px") {
+      throw new Error(`chain-resolution-review: portrait log or history is cramped (${history.height} / ${timeline.height}, font ${fontSize()})`);
+    }
+    clickSmokeElementCenter(drawer.querySelector('[data-timeline-filter="battle"]'), "chain-resolution-review: filter battle entries");
+    clickSmokeElementCenter(document.querySelector("#timelineZoomIn"), "chain-resolution-review: enlarge the log text");
+    if (drawer.dataset.timelineView !== "battle" || fontSize() !== "16px") {
+      throw new Error("chain-resolution-review: portrait filter and text controls should stay usable with history open");
+    }
+  }
+
+  const cardSelector = '[data-chain-index="2"] .chain-history-card[data-card-id="chain-nullifier"]';
+  const cardLink = ctx.els.chainHistoryList.querySelector(cardSelector);
   clickSmokeElementCenter(cardLink, "chain-resolution-review: inspect public history card");
   await assertCardDetailModal(ctx, nullifierDefinition, "chain-resolution-review");
-  clickSmokeElement(ctx.els.zoomClose, "chain-resolution-review: close history detail");
+  if (document.activeElement !== ctx.els.zoomClose || ctx.els.zoomClose.textContent !== "返回记录") {
+    throw new Error("chain-resolution-review: detail should focus the return to records button");
+  }
+  ctx.els.zoomClose.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await waitForSmoke(() => !ctx.els.cardModal.classList.contains("show"), "chain-resolution-review: detail closes");
+  if (document.activeElement !== ctx.els.chainHistoryList.querySelector(cardSelector) ||
+      !drawer.classList.contains("is-open") || ctx.els.chainHistoryList.hidden) {
+    throw new Error("chain-resolution-review: Escape should return to the same link inside the open history");
+  }
+
+  if (portrait) {
+    const logLink = ctx.els.timeline.querySelector('[data-timeline-group="battle"] .timeline-card-link[data-card-id="chain-nullifier"]');
+    clickSmokeElementCenter(logLink, "chain-resolution-review: open a public card from the filtered log");
+    await assertCardDetailModal(ctx, nullifierDefinition, "chain-resolution-review: filtered log card");
+    const scrollTop = ctx.els.timeline.scrollTop;
+    clickSmokeElementCenter(ctx.els.zoomClose, "chain-resolution-review: return from the filtered log card");
+    if (!document.activeElement.matches(".timeline-card-link") || Math.abs(ctx.els.timeline.scrollTop - scrollTop) > 1 ||
+        drawer.dataset.timelineView !== "battle" || ctx.els.chainHistoryList.hidden) {
+      throw new Error("chain-resolution-review: returning to the log should keep the link, scroll and filter");
+    }
+    clickSmokeElementCenter(drawer.querySelector(".drawer-close"), "chain-resolution-review: close battle records");
+    if (drawer.getAttribute("aria-hidden") !== "true" || document.activeElement !== drawerToggle) {
+      throw new Error("chain-resolution-review: closing the drawer should return focus to Records");
+    }
+  }
   if (!ctx.state.started || ctx.state.gameOver) {
     throw new Error(`chain-resolution-review: reviewing history should not interrupt the duel. ${smokeDebug(ctx)}`);
   }
@@ -8722,14 +9126,24 @@ async function runTurnHandoffBasicSmoke(ctx) {
   const smokeName = "turn-handoff-basic";
   setSmokeStatus("running", smokeName);
   await startSmokeDuel(ctx, "direct");
+  const { turnText, endTurnBtn, skipAttackBtn, aiHistoryToggle, aiHistoryClose, aiRevealContinue } = ctx.els;
+  const reveal = ctx.showAiRevealForSmoke({ actor: "ai", public: true, cardId: "chain-nullifier", revealKind: "trap", type: "trap" });
+  clickSmokeElement(aiRevealContinue, `${smokeName}: make a completed announcement available in history`);
+  await reveal;
   ctx.state.ai.hand = [];
   ctx.state.ai.deck = [];
   ctx.state.ai.field = ctx.state.ai.field.map(() => null);
   ctx.state.ai.traps = ctx.state.ai.traps.map(() => null);
   ctx.render?.();
+  if (turnText.textContent !== "你的回合 · 可行动" || endTurnBtn.disabled) {
+    throw new Error(`${smokeName}: the opening action window should be ready`);
+  }
 
   const eventStart = (ctx.state.gameEvents || []).length;
   await finishPlayerTurn(ctx);
+  if (turnText.textContent !== "对手正在抽卡" || !endTurnBtn.disabled || !skipAttackBtn.disabled) {
+    throw new Error(`${smokeName}: the opponent draw should lock local turn controls and explain the wait`);
+  }
   await waitForSmoke(
     () => {
       const events = (ctx.state.gameEvents || []).slice(eventStart);
@@ -8754,6 +9168,21 @@ async function runTurnHandoffBasicSmoke(ctx) {
   ];
   if (expected.some((entry, index) => sequence[index] !== entry)) {
     throw new Error(`${smokeName}: invalid turn handoff sequence ${sequence.join(" -> ")}. ${smokeDebug(ctx)}`);
+  }
+  if (turnText.textContent !== "抽卡后可行动" || !endTurnBtn.disabled || endTurnBtn.title !== turnText.textContent) {
+    throw new Error(`${smokeName}: the local draw should say when End Turn becomes available`);
+  }
+  const drawCount = countGameEvents(ctx.state, "CARDS_DRAWN");
+  clickSmokeElement(aiHistoryToggle, `${smokeName}: review the opponent during local draw`);
+  await new Promise((resolve) => window.setTimeout(resolve, 900));
+  if (ctx.state.phase !== "draw" || countGameEvents(ctx.state, "CARDS_DRAWN") !== drawCount) {
+    throw new Error(`${smokeName}: opening history should hold the incoming draw`);
+  }
+  clickSmokeElement(aiHistoryClose, `${smokeName}: leave history and resume the same turn`);
+  await waitForSmoke(() => ctx.state.phase === "main" && turnText.textContent === "你的回合 · 可行动" && !endTurnBtn.disabled,
+    `${smokeName}: drawing finishes and controls unlock without an extra click`);
+  if (countGameEvents(ctx.state, "CARDS_DRAWN") !== drawCount + 1) {
+    throw new Error(`${smokeName}: returning from history should draw exactly once`);
   }
   setSmokeStatus("passed", smokeName);
 }
@@ -9027,6 +9456,94 @@ async function runAttackDoubleClickMultiTargetSmoke(ctx) {
   setSmokeStatus("passed", smokeName);
 }
 
+async function runShortLandscapeAttackPreviewSmoke(ctx, { workspace = false } = {}) {
+  const smokeName = workspace ? "short-landscape-workspace-basic" : "short-landscape-attack-preview-basic";
+  setSmokeStatus("running", smokeName);
+  await startSmokeDuel(ctx, "target");
+  const { aiField, duelArena, fieldAttackBtn, fieldBattlePreview, fieldCancelBtn, fieldModeBtn } = ctx.els;
+  const lpBefore = ctx.state.ai.lp;
+  const attackCount = countGameEvents(ctx.state, "ATTACK_DECLARED");
+  if (workspace) {
+    const detailToggle = document.querySelector("#detailDrawerToggle");
+    const timelineToggle = document.querySelector("#timelineDrawerToggle");
+    const detailDrawer = document.querySelector("#detailDrawer");
+    const timelineDrawer = document.querySelector("#timelineDrawer");
+    const arenaRight = duelArena.getBoundingClientRect().right;
+    const tabs = detailToggle.closest(".workspace-tabs").getBoundingClientRect();
+    const field = ctx.els.playerField.closest(".field").getBoundingClientRect();
+    if (tabs.left < arenaRight || tabs.right > window.innerWidth ||
+        ctx.els.playerField.getBoundingClientRect().bottom > field.bottom + 1) {
+      throw new Error(`${smokeName}: workspace tabs and monster row must fit in their own columns`);
+    }
+    const openDrawer = async (toggle, drawer) => {
+      clickSmokeElementCenter(toggle, `${smokeName}: open ${drawer.id}`);
+      await waitForSmoke(() => drawer.classList.contains("is-open") && Number(getComputedStyle(drawer).opacity) > 0.99,
+        `${smokeName}: ${drawer.id} is visible`);
+      const bounds = drawer.getBoundingClientRect();
+      if (bounds.left < arenaRight || bounds.top < tabs.bottom || bounds.bottom > window.innerHeight || bounds.height < 150) {
+        throw new Error(`${smokeName}: ${drawer.id} must have room below the tabs`);
+      }
+    };
+    await openDrawer(detailToggle, detailDrawer);
+    clickSmokeElementCenter(detailDrawer.querySelector(".drawer-close"), `${smokeName}: close details`);
+    if (detailDrawer.classList.contains("is-open") || document.activeElement !== detailToggle) {
+      throw new Error(`${smokeName}: closing details should focus its tab`);
+    }
+    await openDrawer(timelineToggle, timelineDrawer);
+    const battleFilter = timelineDrawer.querySelector('[data-timeline-filter="battle"]');
+    clickSmokeElementCenter(battleFilter, `${smokeName}: filter battle records`);
+    if (timelineDrawer.dataset.timelineView !== "battle" || ctx.els.timeline.clientHeight < 70) {
+      throw new Error(`${smokeName}: records must have usable filter targets and a readable list`);
+    }
+  }
+  const clickTarget = (index) => clickSmokeElementCenter(fieldSlot(ctx.els, "ai", index), `${smokeName}: choose target ${index}`);
+  const assertPreview = (index, targetName, damageText) => {
+    const previewRect = fieldBattlePreview.getBoundingClientRect();
+    const cancelRect = fieldCancelBtn.getBoundingClientRect();
+    if (!previewRect.height || previewRect.left < duelArena.getBoundingClientRect().right - 1 ||
+        previewRect.bottom > cancelRect.top || cancelRect.bottom > window.innerHeight ||
+        !fieldBattlePreview.querySelector(".battle-preview-title")?.textContent.includes(targetName) ||
+        fieldBattlePreview.querySelector(".battle-preview-damage")?.textContent !== damageText ||
+        fieldSlot(ctx.els, "ai", index).getAttribute("aria-pressed") !== "true" ||
+        aiField.querySelectorAll(".attack-target-chosen").length !== 1 || fieldAttackBtn.disabled ||
+        ctx.state.phase !== "main" || countGameEvents(ctx.state, "ATTACK_DECLARED") !== attackCount || ctx.state.ai.lp !== lpBefore) {
+      throw new Error(`${smokeName}: the dock should preview ${targetName} without declaring the attack`);
+    }
+  };
+
+  clickSmokeElementCenter(fieldCard(ctx.els, "player", "star-lancer"), `${smokeName}: select the attacker`);
+  if (workspace && document.querySelector("#timelineDrawer").classList.contains("is-open")) {
+    throw new Error(`${smokeName}: tapping the monster should close the open drawer and select the card`);
+  }
+  clickSmokeElementCenter(fieldAttackBtn, `${smokeName}: open target selection`);
+  if (!fieldAttackBtn.disabled || fieldBattlePreview.dataset.previewMode !== "intent") {
+    throw new Error(`${smokeName}: a multi-target attack needs a target before confirmation`);
+  }
+  clickTarget(0);
+  assertPreview(0, "铁壁守卫", "预计对方 −900 LP");
+  fieldSlot(ctx.els, "ai", 0).dispatchEvent(new PointerEvent("pointerleave"));
+  assertPreview(0, "铁壁守卫", "预计对方 −900 LP");
+  clickTarget(1);
+  assertPreview(1, "天岚突袭者", "预计对方 −250 LP");
+  clickSmokeElementCenter(fieldCard(ctx.els, "player", "star-lancer"), `${smokeName}: tap the attacker during preview`);
+  assertPreview(1, "天岚突袭者", "预计对方 −250 LP");
+  clickSmokeElementCenter(fieldCancelBtn, `${smokeName}: cancel the planned attack`);
+  if (ctx.state.attackIntentIndex !== null || ctx.state.selected?.index !== 0 || fieldModeBtn.disabled ||
+      fieldBattlePreview.dataset.previewMode !== "empty" || ctx.state.player.field[0]?.used ||
+      countGameEvents(ctx.state, "ATTACK_DECLARED") !== attackCount) {
+    throw new Error(`${smokeName}: cancel must preserve the attacker and its available actions`);
+  }
+  clickTarget(1);
+  assertPreview(1, "天岚突袭者", "预计对方 −250 LP");
+  clickSmokeElementCenter(fieldAttackBtn, `${smokeName}: confirm the selected attack`);
+  await waitForSmoke(() => ctx.state.ai.lp === lpBefore - 250 && !fieldCard(ctx.els, "ai", "sky-raider"),
+    `${smokeName}: the confirmed attack resolves`, 12000);
+  if (!fieldCard(ctx.els, "ai", "iron-guardian") || countGameEvents(ctx.state, "ATTACK_DECLARED") !== attackCount + 1) {
+    throw new Error(`${smokeName}: only the confirmed target should be attacked`);
+  }
+  setSmokeStatus("passed", `${window.innerWidth}×${window.innerHeight}, 900 / 250 LP previews`);
+}
+
 async function runAiModeEventSmoke(ctx) {
   setSmokeStatus("running", "ai-mode-event");
   await startSmokeDuel(ctx, "combo");
@@ -9077,17 +9594,33 @@ async function runInvalidSpellAutoEndSmoke(ctx) {
 async function runPauseDetailSmoke(ctx) {
   setSmokeStatus("running", "pause-detail");
   await startSmokeDuel(ctx, "direct");
+  const detailName = document.querySelector("#detailName");
+  const settings = document.querySelector("#utilityMenuToggle");
   clickSmokeElement(handCard(ctx.els, "mirror-snare"), "镜光反制手牌");
   clickSmokeElement(ctx.els.playerTraps.querySelector(".trap-slot.empty"), "空陷阱区");
   await waitForSmoke(() => trapCard(ctx.els, "player", "mirror-snare"), "镜光反制盖放");
   clickSmokeElement(fieldCard(ctx.els, "player", "star-lancer"), "选择星轨枪兵");
   await waitForSmoke(() => !ctx.els.modeBtn.disabled, "怪兽切换表示可用");
   clickSmokeElement(trapCard(ctx.els, "player", "mirror-snare"), "查看盖放陷阱");
-  await waitForSmoke(() => ctx.els.detailName.textContent === "镜光反制" && ctx.els.modeBtn.disabled, "陷阱详情清掉怪兽选择");
-  clickSmokeElement(ctx.els.pauseBtn, "暂停按钮");
+  await waitForSmoke(() => detailName.textContent === "镜光反制" && ctx.els.modeBtn.disabled, "陷阱详情清掉怪兽选择");
+  if (!settings.hidden) clickSmokeElementCenter(settings, "pause-detail: open Settings");
+  clickSmokeElementCenter(ctx.els.pauseBtn, "暂停按钮");
   await waitForSmoke(() => ctx.state.paused, "暂停状态");
-  clickSmokeElement(handCard(ctx.els, "war-chant"), "暂停时查看战意高扬");
-  await waitForSmoke(() => ctx.els.detailName.textContent === "战意高扬", "暂停时手牌详情切换");
+  const eventCount = ctx.state.gameEvents.length;
+  const card = ctx.state.player.hand.find((entry) => entry?.id === "war-chant");
+  const hand = () => handCard(ctx.els, "war-chant");
+  clickSmokeElementCenter(hand(), "暂停时查看战意高扬");
+  await waitForSmoke(() => detailName.textContent === "战意高扬", "暂停时手牌详情切换");
+  clickSmokeElementCenter(hand()?.querySelector(".card-detail-entry"), "pause-detail: open the paused hand detail");
+  await assertCardDetailModal(ctx, card, "pause-detail");
+  clickSmokeElementCenter(ctx.els.zoomClose, "pause-detail: close the card detail");
+  if (!ctx.state.paused || ctx.state.gameEvents.length !== eventCount || ctx.state.selected ||
+      !ctx.state.player.hand.some((entry) => entry?.uid === card.uid)) {
+    throw new Error("pause-detail: inspecting a card must preserve the pause and duel state");
+  }
+  if (!settings.hidden) clickSmokeElementCenter(settings, "pause-detail: reopen Settings");
+  clickSmokeElementCenter(ctx.els.pauseBtn, "pause-detail: resume the duel");
+  await waitForSmoke(() => !ctx.state.paused && ctx.state.turn === "player", "决斗恢复到当前回合");
   setSmokeStatus("passed", "pause-detail");
 }
 
@@ -9183,6 +9716,17 @@ async function runAiCardRevealQueueSmoke(ctx) {
   setSmokeStatus("running", "ai-card-reveal-queue");
   await startSmokeDuel(ctx, "direct");
   const handBeforeReveal = ctx.els.hand.getBoundingClientRect();
+  const field = ctx.els.playerField.closest(".field");
+  const assertMonsterRowsFit = (stage) => {
+    const bounds = field.getBoundingClientRect();
+    const opponent = ctx.els.aiField.getBoundingClientRect();
+    const player = ctx.els.playerField.getBoundingClientRect();
+    if (opponent.top < bounds.top - 1 || player.bottom > bounds.bottom + 1 ||
+        Math.min(player.height, opponent.height) < 52) {
+      throw new Error(`ai-card-reveal-queue: ${stage} rows must fit the field (${window.innerWidth}×${window.innerHeight}, ${bounds.top}–${bounds.bottom}, ${opponent.top}–${player.bottom})`);
+    }
+  };
+  assertMonsterRowsFit("before playback");
   const assertHandAccessDuringReveal = () => {
     const hand = ctx.els.hand.getBoundingClientRect();
     const dock = ctx.els.aiActionDock.getBoundingClientRect();
@@ -9202,10 +9746,7 @@ async function runAiCardRevealQueueSmoke(ctx) {
       return document.elementFromPoint(x, y)?.closest('[data-zone="hand"]') === card;
     });
     if (!accessible) throw new Error("ai-card-reveal-queue: a visible hand card must still receive pointer input");
-    const arena = ctx.els.hand.ownerDocument.querySelector(".arena").getBoundingClientRect();
-    if (ctx.els.playerField.getBoundingClientRect().bottom > arena.bottom + 2) {
-      throw new Error("ai-card-reveal-queue: announcement layout must not clip the player field");
-    }
+    assertMonsterRowsFit("during playback");
     for (const button of [ctx.els.aiRevealDetail, ctx.els.aiActionPause, ctx.els.aiRevealContinue, document.querySelector("#utilityMenuToggle")]) {
       if (!button || button.hidden || getComputedStyle(button).display === "none") continue;
       const rect = button.getBoundingClientRect();
@@ -9251,6 +9792,15 @@ async function runAiCardRevealQueueSmoke(ctx) {
       document.body.dataset.duelFocusActor !== "ai") {
     throw new Error("ai-card-reveal-queue: playback must begin from the public source beat");
   }
+  clickSmokeElementCenter(ctx.els.aiActionPause, "ai-card-reveal-queue: pause the first announcement");
+  await waitForSmoke(() => ctx.els.aiActionDock.dataset.paused === "true", "ai-card-reveal-queue: pause applies");
+  const pausedProgress = ctx.els.aiActionMeter.style.transform;
+  await new Promise((resolve) => window.setTimeout(resolve, 650));
+  if (ctx.els.aiActionMeter.style.transform !== pausedProgress || !ctx.els.aiRevealContinue.disabled ||
+      !aiRevealVisible(ctx.els, first.id)) {
+    throw new Error("ai-card-reveal-queue: pause should keep the same announcement and progress");
+  }
+  clickSmokeElementCenter(ctx.els.aiActionPause, "ai-card-reveal-queue: resume the first announcement");
   await waitForSmoke(
     () => ctx.els.aiRevealModal?.dataset.actionStage === "target" &&
       ctx.els.aiRevealSummary?.textContent.includes("作用目标：你") &&
@@ -9274,16 +9824,35 @@ async function runAiCardRevealQueueSmoke(ctx) {
     6000
   );
   assertHandAccessDuringReveal();
-  clickSmokeElement(ctx.els.aiRevealDetail, "ai-card-reveal-queue: inspect second reveal");
+  clickSmokeElementCenter(ctx.els.aiRevealDetail, "ai-card-reveal-queue: inspect second reveal");
   await assertCardDetailModal(ctx, second, "ai-card-reveal-queue");
+  if (document.activeElement !== ctx.els.zoomClose || ctx.els.zoomClose.textContent !== "返回播报") {
+    throw new Error("ai-card-reveal-queue: the detail modal should focus its return button");
+  }
   await new Promise((resolve) => window.setTimeout(resolve, 2600));
   if (!aiRevealVisible(ctx.els, second.id)) throw new Error("ai-card-reveal-queue: detail must pause playback");
-  clickSmokeElement(ctx.els.zoomClose, "ai-card-reveal-queue: close second detail");
+  clickSmokeElementCenter(ctx.els.zoomClose, "ai-card-reveal-queue: close second detail");
   await waitForSmoke(() => !ctx.els.cardModal.classList.contains("show"), "ai-card-reveal-queue: detail closes");
+  if (document.activeElement !== ctx.els.aiRevealDetail) {
+    throw new Error("ai-card-reveal-queue: closing detail should return focus to the active announcement");
+  }
   await Promise.all([firstReveal, secondReveal]);
   await waitForSmoke(() => !ctx.els.aiRevealModal.classList.contains("show"), "ai-card-reveal-queue: reveal queue closes");
   if (document.body.dataset.duelFocus === "resolution") {
     throw new Error("ai-card-reveal-queue: battlefield focus should clear after the reveal queue closes");
+  }
+  assertMonsterRowsFit("after playback");
+  clickSmokeElementCenter(ctx.els.aiHistoryToggle, "ai-card-reveal-queue: open opponent history");
+  const historyCard = ctx.els.aiActionHistory.querySelector(`[data-card-id="${second.id}"]`);
+  clickSmokeElementCenter(historyCard, "ai-card-reveal-queue: inspect the second history entry");
+  await assertCardDetailModal(ctx, second, "ai-card-reveal-queue: history detail");
+  clickSmokeElementCenter(ctx.els.zoomClose, "ai-card-reveal-queue: return from history detail");
+  if (document.activeElement !== historyCard || ctx.els.aiActionDock.dataset.history !== "true") {
+    throw new Error("ai-card-reveal-queue: history detail should return to the same entry");
+  }
+  clickSmokeElementCenter(ctx.els.aiHistoryClose, "ai-card-reveal-queue: return to the duel");
+  if (document.activeElement !== ctx.els.aiHistoryToggle || !ctx.els.aiActionDock.hidden) {
+    throw new Error("ai-card-reveal-queue: leaving history should return control to the duel");
   }
   if (!ctx.state.started || ctx.state.gameOver) {
     throw new Error(`ai-card-reveal-queue: duel should continue after queued reveals. ${smokeDebug(ctx)}`);
@@ -9321,7 +9890,7 @@ async function runCustomDeckEditorSmoke(ctx, smokeName = "custom-deck-editor-bas
     }
   }
   const toolbar = ctx.els.deckEditorModal.querySelector(".deck-editor-toolbar").getBoundingClientRect();
-  for (const control of [ctx.els.deckEditorPresetSelect, ctx.els.deckEditorImportPreset, ctx.els.deckEditorName]) {
+  for (const control of [ctx.els.deckEditorPresetSelect, ctx.els.deckEditorImportPreset, ctx.els.deckEditorImportBackup, ctx.els.deckEditorExportBackup, ctx.els.deckEditorName]) {
     const bounds = control.getBoundingClientRect();
     if (bounds.left < toolbar.left || bounds.right > toolbar.right) {
       throw new Error(`${smokeName}: ${control.id} must fit inside the toolbar`);
@@ -9405,6 +9974,47 @@ async function runCustomDeckEditorSmoke(ctx, smokeName = "custom-deck-editor-bas
   }
   if (!(ctx.els.preDuelDeckCount?.textContent || "").includes(`${presetSize} 张`)) {
     throw new Error(`${smokeName}: pre-duel preview should show the custom deck size`);
+  }
+  const savedDecks = readCustomDecks();
+  const original = savedDecks.find((deck) => deck.id === ctx.state.deckPreset);
+  const { deckEditorBackupFile, deckEditorBackupStatus, deckEditorExportBackup } = ctx.els;
+  if (deckEditorExportBackup.disabled) throw new Error(`${smokeName}: saved deck should be exportable`);
+  let download;
+  const clickAnchor = HTMLAnchorElement.prototype.click;
+  try {
+    HTMLAnchorElement.prototype.click = function () {
+      download = { href: this.href, filename: this.download };
+    };
+    clickSmokeElement(deckEditorExportBackup, `${smokeName}: export saved deck`);
+  } finally {
+    HTMLAnchorElement.prototype.click = clickAnchor;
+  }
+  if (!download?.filename.endsWith(".json") || !download.href.startsWith("blob:")) {
+    throw new Error(`${smokeName}: export must download a JSON file`);
+  }
+  const backupText = await (await fetch(download.href)).text();
+  const chooseBackup = (text) => {
+    const files = new DataTransfer();
+    files.items.add(new File([text], "deck.json", { type: "application/json" }));
+    deckEditorBackupFile.files = files.files;
+    deckEditorBackupFile.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  chooseBackup(serializeCustomDeckBackup({ name: "损坏备份", ids: ["missing-card", ...original.ids.slice(1)] }));
+  await waitForSmoke(() => deckEditorBackupStatus.textContent.includes('第 1 项找不到卡牌 ID "missing-card"'), `${smokeName}: show specific import error`);
+  if (ctx.els.deckEditorName.value !== original.name || ctx.els.deckEditorDelete.disabled) {
+    throw new Error(`${smokeName}: invalid backup must leave the selected draft intact`);
+  }
+  chooseBackup(backupText);
+  await waitForSmoke(() => deckEditorBackupStatus.textContent.includes("已载入"), `${smokeName}: retry with valid backup`);
+  if (readCustomDecks().length !== savedDecks.length || !ctx.els.deckEditorDelete.disabled || ctx.els.deckEditorSave.disabled) {
+    throw new Error(`${smokeName}: import must stage a new draft before saving`);
+  }
+  clickSmokeElement(ctx.els.deckEditorSave, `${smokeName}: save imported deck`);
+  const restoredDecks = readCustomDecks();
+  const restored = restoredDecks.find((deck) => deck.id === ctx.state.deckPreset);
+  if (restoredDecks.length !== savedDecks.length + 1 || !restored || restored.id === original.id || restored.name !== original.name ||
+    JSON.stringify(restored.ids) !== JSON.stringify(original.ids)) {
+    throw new Error(`${smokeName}: same-name import must keep both versions and preserve card order`);
   }
   clickSmokeElement(ctx.els.deckEditorClose, `${smokeName}: close deck editor`);
   await waitForSmoke(
@@ -10256,7 +10866,7 @@ async function runHandReorderBasicSmoke(ctx) {
   }, `${smokeName}: reset restores opening order after direct sort`);
 
   const PointerCtor = window.PointerEvent || window.MouseEvent;
-  const dragInsert = async ({ source, target, pointerId, expectedIds, liveRender = false, cancel = false, label }) => {
+  const dragInsert = async ({ source, target, pointerId, expectedIds, pointerType = "mouse", liveRender = false, cancel = false, label }) => {
     const handCards = Array.from(ctx.els.hand.querySelectorAll('[data-zone="hand"]'));
     const firstRect = handCards[0].getBoundingClientRect();
     const secondRect = handCards[1].getBoundingClientRect();
@@ -10275,14 +10885,17 @@ async function runHandReorderBasicSmoke(ctx) {
     revealInHand(source);
     const sourceRect = source.getBoundingClientRect();
     const targetBeforeScroll = target.getBoundingClientRect();
-    const sourceX = sourceRect.left + sourceRect.width / 2;
-    const sourceY = sourceRect.top + sourceRect.height / 2;
+    const dragHandle = pointerType === "touch" ? source.querySelector(".hand-reorder-grip") : source;
+    const handleRect = dragHandle.getBoundingClientRect();
+    const sourceX = handleRect.left + handleRect.width / 2;
+    const sourceY = handleRect.top + handleRect.height / 2;
     const direction = Math.sign(vertical ? targetBeforeScroll.top - sourceRect.top : targetBeforeScroll.left - sourceRect.left) || 1;
-    source.dispatchEvent(new PointerCtor("pointerdown", {
+    dragHandle.dispatchEvent(new PointerCtor("pointerdown", {
       bubbles: true,
       cancelable: true,
       pointerId,
-      pointerType: "mouse",
+      pointerType,
+      isPrimary: true,
       button: 0,
       buttons: 1,
       clientX: sourceX,
@@ -10292,11 +10905,11 @@ async function runHandReorderBasicSmoke(ctx) {
       bubbles: true,
       cancelable: true,
       pointerId,
-      pointerType: "mouse",
+      pointerType,
       button: 0,
       buttons: 1,
-      clientX: sourceX + (vertical ? 0 : direction * 8),
-      clientY: sourceY + (vertical ? direction * 8 : 0)
+      clientX: sourceX + (vertical ? 0 : direction * 14),
+      clientY: sourceY + (vertical ? direction * 14 : 0)
     }));
     revealInHand(target);
     const targetRect = target.getBoundingClientRect();
@@ -10306,7 +10919,7 @@ async function runHandReorderBasicSmoke(ctx) {
       bubbles: true,
       cancelable: true,
       pointerId,
-      pointerType: "mouse",
+      pointerType,
       button: 0,
       buttons: 1,
       clientX,
@@ -10393,11 +11006,28 @@ async function runHandReorderBasicSmoke(ctx) {
   };
 
   let cardsForDrag = Array.from(ctx.els.hand.querySelectorAll('[data-zone="hand"]'));
+  const firstFace = cardsForDrag[0].querySelector(".card-head");
+  const firstGrip = cardsForDrag[0].querySelector(".hand-reorder-grip");
+  if (getComputedStyle(cardsForDrag[0]).touchAction !== "pan-x" ||
+      !firstGrip?.getClientRects().length || getComputedStyle(firstGrip).touchAction !== "none") {
+    throw new Error(`${smokeName}: portrait card face must allow horizontal scrolling and reserve reordering for its grip`);
+  }
+  const touch = { pointerType: "touch", pointerId: 72, isPrimary: true, bubbles: true, cancelable: true };
+  const faceRect = firstFace.getBoundingClientRect();
+  const clientX = faceRect.left + faceRect.width / 2;
+  const clientY = faceRect.top + faceRect.height / 2;
+  firstFace.dispatchEvent(new PointerCtor("pointerdown", { ...touch, clientX, clientY, button: 0 }));
+  firstFace.dispatchEvent(new PointerCtor("pointermove", { ...touch, clientX: clientX - 60, clientY }));
+  if (ctx.els.hand.classList.contains("is-reordering")) {
+    throw new Error(`${smokeName}: a touch swipe on the face must not start reordering`);
+  }
+  firstFace.dispatchEvent(new PointerCtor("pointerup", touch));
   const rightToLeftOrder = [displayBefore.at(-1), ...displayBefore.slice(0, -1)];
   await dragInsert({
     source: cardsForDrag.at(-1),
     target: cardsForDrag[0],
     pointerId: 73,
+    pointerType: "touch",
     expectedIds: rightToLeftOrder,
     label: "right-to-left drag"
   });
@@ -10989,11 +11619,12 @@ async function runPostDuelLogReviewSmoke(ctx) {
   setSmokeStatus("passed", "post-duel-log-review");
 }
 
-export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActions, render = null, showAiRevealForSmoke = null }) {
+export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActions, render = null, aiSpellDecisions = null, showAiRevealForSmoke = null }) {
   if (!smoke) return;
   const smokeRuns = {
     "skip-lock": runSkipLockSmoke,
     "direct-guard": runDirectGuardSmoke,
+    "short-landscape-direct-attack-basic": (ctx) => runDirectGuardSmoke(ctx, { shortLandscape: true }),
     "direct-shield-consume": runDirectShieldConsumeSmoke,
     "guard-counter": runGuardCounterSmoke,
     "ai-guard-skip": runAiGuardSkipSmoke,
@@ -11004,6 +11635,9 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     "trio-staged-tribute-planning-basic": runTrioStagedTributePlanningBasicSmoke,
     "trio-live-turn-replanning-basic": runTrioLiveTurnReplanningBasicSmoke,
     "trio-omega-ascension-opening-basic": runTrioOmegaAscensionOpeningBasicSmoke,
+    "trio-star-rebuild-cut": (ctx) => runTrioStarRebuildSmoke(ctx, true),
+    "trio-star-rebuild-hold": (ctx) => runTrioStarRebuildSmoke(ctx, false),
+    "trio-star-pressured-rebuild": runTrioStarPressuredRebuildSmoke,
     "trio-phase-transition-basic": runTrioPhaseTransitionBasicSmoke,
     "trio-adaptive-counter-basic": runTrioAdaptiveCounterBasicSmoke,
     "trio-backrow-counter-basic": runTrioBackrowCounterBasicSmoke,
@@ -11028,6 +11662,7 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     "tribute-summon-basic": runTributeSummonBasicSmoke,
     "tribute-readability-basic": runTributeReadabilityBasicSmoke,
     "tribute-summon-double": runTributeSummonDoubleSmoke,
+    "short-landscape-tribute-basic": (ctx) => runTributeSummonDoubleSmoke(ctx, { shortLandscape: true }),
     "divine-summon": runDivineSummonSmoke,
     "trio-tribute-summon": runTrioTributeSummonSmoke,
     "divine-guard": runDivineGuardSmoke,
@@ -11043,13 +11678,16 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     "fusion-occlusion-tablet": runFusionOcclusionSmoke,
     "fusion-occlusion-landscape": runFusionOcclusionSmoke,
     "fusion-occlusion-mobile": runFusionOcclusionSmoke,
+    "short-landscape-fusion-materials-basic": (ctx) => runFusionOcclusionSmoke(ctx, { shortLandscape: true }),
     "fusion-mixed-materials": runFusionMixedMaterialsSmoke,
     "fusion-result-choice": runFusionResultChoiceSmoke,
+    "short-landscape-fusion-result-basic": (ctx) => runFusionResultChoiceSmoke(ctx, { shortLandscape: true }),
     "split-token": runSplitTokenSmoke,
     "token-split-basic": runTokenSplitBasicSmoke,
     "token-readability-basic": runTokenReadabilityBasicSmoke,
     "graveyard-summon-basic": runGraveyardSummonBasicSmoke,
     "grave-target-readability-basic": runGraveTargetReadabilityBasicSmoke,
+    "short-landscape-target-picker-basic": runShortLandscapeTargetPickerSmoke,
     "mechanics-regression-basic": runMechanicsRegressionBasicSmoke,
     "duel-layout-density-basic": runDuelLayoutDensityBasicSmoke,
     "mobile-hand-choice-fit-basic": runMobileHandChoiceFitBasicSmoke,
@@ -11078,6 +11716,16 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     "trio-omega-happy-clicker-fails": runTrioOmegaHappyClickerFailsSmoke,
     "trio-omega-full-duel": runTrioOmegaFullDuelSmoke,
     "finale-autopilot": runFinaleAutopilotSmoke,
+    "trio-ascension-attack-opening": (ctx) => runFinaleAutopilotSmoke(ctx, { smokeName: smoke, openingAttack: true }),
+    "trio-ascension-hold-opening": (ctx) => runFinaleAutopilotSmoke(ctx, { smokeName: smoke, openingAttack: false }),
+    "trio-ascension-attack-rebuild": (ctx) => runFinaleAutopilotSmoke(ctx, { smokeName: smoke, openingAttack: true, rebuildAttack: true }),
+    "trio-ascension-hold-rebuild": (ctx) => runFinaleAutopilotSmoke(ctx, { smokeName: smoke, openingAttack: true, rebuildAttack: false }),
+    "trio-ascension-attack-late": (ctx) => runFinaleAutopilotSmoke(ctx, {
+      smokeName: smoke, openingAttack: true, rebuildAttack: true, observeLateGame: true
+    }),
+    "trio-ascension-hold-late": (ctx) => runFinaleAutopilotSmoke(ctx, {
+      smokeName: smoke, openingAttack: true, rebuildAttack: false, observeLateGame: true
+    }),
     "hand-summon-block-probe": runHandSummonBlockProbeSmoke,
     "summon-click-race-probe": runSummonClickRaceProbeSmoke,
     "redirect-prompt": runRedirectPromptSmoke,
@@ -11106,6 +11754,8 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     "chain-trap-choice": runChainTrapChoiceSmoke,
     "chain-attack-reentry": runChainAttackReentrySmoke,
     "chain-weaken-resolution": runChainWeakenResolutionSmoke,
+    "short-landscape-trap-decline-basic": runShortLandscapeTrapDeclineSmoke,
+    "short-landscape-trap-resolution-basic": (ctx) => runChainWeakenResolutionSmoke(ctx, { shortLandscape: true }),
     "ai-counter-chain": runAiCounterChainSmoke,
     "player-counter-chain": runPlayerCounterChainSmoke,
     "mirror-destroy-no-damage-basic": runMirrorDestroyNoDamageBasicSmoke,
@@ -11113,11 +11763,15 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     "response-window-resume-basic": runResponseWindowResumeBasicSmoke,
     "triple-counter-chain": runTripleCounterChainSmoke,
     "chain-resolution-review": runChainResolutionReviewSmoke,
+    "portrait-chain-resolution-review": runChainResolutionReviewSmoke,
     "turn-handoff-basic": runTurnHandoffBasicSmoke,
+    "short-landscape-turn-handoff-basic": runTurnHandoffBasicSmoke,
     "phase-progression-basic": runPhaseProgressionBasicSmoke,
     "phase-window-ownership-basic": runPhaseWindowOwnershipBasicSmoke,
     "mode-auto-end": runModeAutoEndSmoke,
     "attack-double-click-multi-target-basic": runAttackDoubleClickMultiTargetSmoke,
+    "short-landscape-attack-preview-basic": runShortLandscapeAttackPreviewSmoke,
+    "short-landscape-workspace-basic": (ctx) => runShortLandscapeAttackPreviewSmoke(ctx, { workspace: true }),
     "ai-mode-event": runAiModeEventSmoke,
     "invalid-spell-auto-end": runInvalidSpellAutoEndSmoke,
     "pause-detail": runPauseDetailSmoke,
@@ -11125,6 +11779,7 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     "battle-log-card-detail": runBattleLogCardDetailSmoke,
     "ai-card-reveal-confirm": runAiCardRevealConfirmSmoke,
     "ai-card-reveal-queue": runAiCardRevealQueueSmoke,
+    "short-desktop-ai-card-reveal-queue": runAiCardRevealQueueSmoke,
     "custom-deck-editor-basic": runCustomDeckEditorSmoke,
     "custom-deck-editor-desktop": (ctx) => runCustomDeckEditorSmoke(ctx, "custom-deck-editor-desktop"),
     "pre-duel-deck-preview": runPreDuelDeckPreviewSmoke,
@@ -11155,7 +11810,7 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     return;
   }
   window.setTimeout(() => {
-    run({ state, els, currentPlayerActions, render, showAiRevealForSmoke }).catch((error) => {
+    run({ state, els, currentPlayerActions, render, aiSpellDecisions, showAiRevealForSmoke }).catch((error) => {
       setSmokeStatus("failed", error.message);
       console.error(error);
     });

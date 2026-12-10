@@ -89,11 +89,29 @@ test("selected counter response appears as the pending next chain link", () => {
   assert.equal(view.resolutionOrder, "CL3 → CL2 → CL1");
 });
 
+test("compact attack prompt preserves the redirect target and its defense warning", () => {
+  const redirect = { ...traps[0], trigger: "redirectAttack" };
+  const choice = {
+    eventName: "attack",
+    details: {
+      owner: { field: [{ name: "铁壁守卫", def: 1700 }, { name: "疾风术士", def: 550 }] },
+      rival: { field: [{ name: "星辉枪兵", atk: 1800 }] },
+      context: { attackerIndex: 0, targetIndex: 0 }
+    },
+    trapIndexes: [0],
+    selectedIndex: 0
+  };
+  const { compactText } = buildTrapResponseView({ choice, traps: [redirect], activationText });
+  assert.match(compactText, /^星辉枪兵 → 铁壁守卫\n发动后会把攻击改为你的疾风术士/);
+  assert.match(compactText, /换位目标守备 550 低于当前目标守备 1700/);
+});
+
 test("prompt view has a safe empty state", () => {
   assert.equal(trapResponsePromptText(null, traps, activationText), "");
   assert.deepEqual(buildTrapResponseView(), {
     visible: false,
     detailsText: "",
+    compactText: "",
     statusText: "",
     actionText: "发动陷阱",
     actionDisabled: false,

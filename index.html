@@ -4,12 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>星魂决斗 - 卡牌对战原型</title>
-  <link rel="stylesheet" href="styles.css?v=20261107-deck-search-1" />
-  <link rel="stylesheet" href="duel-table.css?v=20260901-field-clearance-1" />
-  <link rel="stylesheet" href="target-selection.css" />
-  <link rel="stylesheet" href="ai-action.css?v=20261014-ai-action-flow-1" />
-  <link rel="stylesheet" href="ui-polish.css?v=20261010-choice-flow-1" />
-  <link rel="stylesheet" href="duel-focus.css?v=20261021-focus-pass-1" />
+  <link rel="stylesheet" href="styles.css?v=20261209-hand-touch-1" />
+  <link rel="stylesheet" href="duel-table.css?v=20261210-workspace-fit-1" />
+  <link rel="stylesheet" href="target-selection.css?v=20261209-short-materials-1" />
+  <link rel="stylesheet" href="ai-action.css?v=20261210-playback-fit-1" />
+  <link rel="stylesheet" href="ui-polish.css?v=20261210-workspace-fit-1" />
+  <link rel="stylesheet" href="duel-focus.css?v=20261209-short-attack-1" />
 </head>
 <body>
   <div id="app">
@@ -23,7 +23,7 @@
       </div>
       <div class="phase">
         <strong id="phaseText">准备决斗</strong>
-        <span id="turnText">你的回合</span>
+        <span id="turnText" role="status">点击开始</span>
         <span id="timerText"></span>
         <div class="phase-rail" id="phaseRail" aria-label="回合阶段">
           <span class="phase-step" data-phase-step="draw"><i>1</i><em>抽卡</em></span>
@@ -230,20 +230,20 @@
             </div>
           </div>
           <div class="timeline-toolbar">
-            <div class="timeline-filters" aria-label="筛选战斗记录">
+            <div class="timeline-filters" role="group" aria-label="筛选战斗记录">
               <button type="button" data-timeline-filter="all" aria-pressed="true">全部</button>
               <button type="button" data-timeline-filter="battle" aria-pressed="false">战斗</button>
               <button type="button" data-timeline-filter="cards" aria-pressed="false">卡牌</button>
               <button type="button" data-timeline-filter="system" aria-pressed="false">系统</button>
             </div>
-            <div class="timeline-view-controls" aria-label="调整时间线显示">
+            <div class="timeline-view-controls" role="group" aria-label="调整时间线显示">
               <span>日志缩放</span>
               <button id="timelineZoomOut" type="button" aria-label="缩小时间线文字">A−</button>
               <output id="timelineZoomValue" for="timelineZoomOut timelineZoomIn" aria-live="polite">100%</output>
               <button id="timelineZoomIn" type="button" aria-label="放大时间线文字">A＋</button>
             </div>
           </div>
-          <button class="chain-history-toggle" id="chainHistoryToggle" type="button" aria-expanded="false" hidden>
+          <button class="chain-history-toggle" id="chainHistoryToggle" type="button" aria-expanded="false" aria-controls="chainHistoryList" hidden>
             <span class="chain-history-toggle-copy">
               <strong>连锁复盘</strong>
               <small>查看发动顺序与逆序结算</small>
@@ -288,11 +288,12 @@
       <div class="hand-stack">
         <div class="hand-toolbar" id="handToolbar" hidden>
           <span id="handOrderStatus">拖到卡牌之间插入 · 双方回合均可整理</span>
+          <span id="handTouchGuide">滑动浏览 · 拖把手排序</span>
           <button class="btn ghost hand-order-shortcut" id="handSortType" type="button" hidden aria-pressed="false" title="立即按怪兽、魔法、陷阱整理；后续抽牌会继续按类型归位">按类型</button>
           <button class="btn ghost hand-order-shortcut" id="handResetOrder" type="button" hidden>恢复顺序</button>
           <button class="ai-history-toggle" id="aiHistoryToggle" type="button" hidden>回看对手</button>
         </div>
-        <div class="hand" id="hand"></div>
+        <div class="hand solo-hand" id="hand"></div>
       </div>
       <aside class="hand-command" id="handCommand" aria-label="战术指令">
         <div class="hand-command-head">
@@ -350,6 +351,7 @@
             <button class="btn small-action" id="fusionPreviewDetail" type="button">查看结果详情</button>
           </div>
           <span id="choiceText" aria-live="polite">选择一张卡</span>
+          <span id="compactChoiceText" aria-live="polite" hidden></span>
           <div class="target-options" id="fieldTargets" aria-label="可选目标" hidden></div>
           <div class="grave-targets" id="graveTargets" hidden></div>
           <button class="btn primary" id="choiceConfirmBtn" type="button">确认</button>
@@ -498,12 +500,18 @@
       <div class="deck-editor-toolbar">
         <div class="deck-editor-deck-controls">
           <button class="btn primary" id="deckEditorNew" type="button">＋ 新建卡组</button>
-          <label class="deck-editor-preset-import">
-            <span>从预设导入</span>
+          <div class="deck-editor-preset-import">
+            <label for="deckEditorPresetSelect">从预设导入</label>
             <select id="deckEditorPresetSelect"></select>
-            <button class="btn ghost" id="deckEditorImportPreset" type="button">导入</button>
-          </label>
+            <button class="btn ghost" id="deckEditorImportPreset" type="button">导入预设</button>
+          </div>
+          <div class="deck-editor-backup-controls">
+            <button class="btn ghost" id="deckEditorImportBackup" type="button">导入备份</button>
+            <input id="deckEditorBackupFile" type="file" accept=".json,application/json" hidden>
+            <button class="btn ghost" id="deckEditorExportBackup" type="button" disabled>导出卡组</button>
+          </div>
         </div>
+        <div class="deck-editor-backup-status" id="deckEditorBackupStatus" role="status"></div>
         <div class="deck-editor-name-row">
           <label class="setup-field deck-editor-name-field">
             <span class="setup-field-label"><strong>卡组名</strong><small>NAME</small></span>
@@ -620,14 +628,18 @@
     </div>
   </div>
   <div class="modal" id="chainModal">
-    <div class="modal-box chain">
-      <div class="chain-heading">
-        <span class="chain-badge">陷阱响应</span>
-        <h2>选择响应卡</h2>
-        <span class="chain-status" id="chainStatus"></span>
+    <div class="modal-box chain" role="dialog" aria-labelledby="chainTitle">
+      <div class="chain-context">
+        <div class="chain-heading">
+          <span class="chain-badge">陷阱响应</span>
+          <h2 id="chainTitle">选择响应卡</h2>
+          <span id="chainTimer" hidden></span>
+          <span class="chain-status" id="chainStatus"></span>
+        </div>
+        <p id="chainText"></p>
+        <p id="chainCompactText"></p>
+        <div class="chain-stack" id="chainStack" aria-label="当前连锁" hidden></div>
       </div>
-      <p id="chainText"></p>
-      <div class="chain-stack" id="chainStack" aria-label="当前连锁" hidden></div>
       <div class="chain-choices" id="chainChoices" hidden></div>
       <div class="chain-actions">
         <button class="btn primary" id="chainYes">发动陷阱</button>
@@ -635,8 +647,9 @@
       </div>
     </div>
   </div>
+  <div id="attackResponseNotice" role="status" hidden></div>
 
-  <script type="module" src="src/duel-table.js?v=20260901-field-clearance-1"></script>
-  <script type="module" src="src/app.js?v=20261107-deck-search-1"></script>
+  <script type="module" src="src/duel-table.js?v=20261210-workspace-fit-1"></script>
+  <script type="module" src="src/app.js?v=20261210-turn-handoff-1"></script>
 </body>
 </html>

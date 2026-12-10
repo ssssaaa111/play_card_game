@@ -468,7 +468,8 @@ export function chooseAiSpellAction({
   turnGoal = "pressure",
   timing = "beforeSummon",
   minScore = 40,
-  canActivateSpell = null
+  canActivateSpell = null,
+  onDecision = null
 } = {}) {
   const shouldDeferMonsterInvestment = aiStyle === "scriptedPressure" &&
     isGodDeploymentGoal(turnGoal) &&
@@ -478,6 +479,12 @@ export function chooseAiSpellAction({
   const tributeBodies = (owner?.field || [])
     .filter((card) => card && !isTrioPressureMonster(card))
     .length;
+  const canDeployWithSplitUnderPressure = (turnGoal === "survive" || turnGoal === "finishPressure") &&
+    tributeBodies > 0 && tributeBodies < 3 &&
+    (owner?.normalSummonsUsed === 0 || owner?.extraSummon > 0) &&
+    new Set(hand.filter(isTrioPressureMonster).map(templateId)).size === 1;
+  const planTributes = aiStyle === "scriptedPressure" && timing === "beforeSummon" &&
+    tributeBodies < 3 && (turnGoal === "buildTributes" || canDeployWithSplitUnderPressure);
   const candidates = hand
     .map((card, index) => ({ card, index }))
     .filter(({ card, index }) =>
@@ -492,11 +499,7 @@ export function chooseAiSpellAction({
       !shouldResumeMonsterInvestment || summonSensitiveSpellEffects.has(card.effect)
     )
     .map(({ card, index }) => {
-      const developsTributes = aiStyle === "scriptedPressure" &&
-        turnGoal === "buildTributes" &&
-        timing === "beforeSummon" &&
-        card.effect === "splitToken" &&
-        tributeBodies < 3;
+      const developsTributes = planTributes && card.effect === "splitToken";
       const baseScore = scoreSpellForAi(card.effect, { owner, rival, aiStyle });
       const finaleBonus = turnGoal === "finishPressure" && baseScore > 0
         ? (finalePressureSpellBonus[card.effect] || 0)
@@ -516,11 +519,12 @@ export function chooseAiSpellAction({
               ? "trioDeploymentFirst"
               : ""
       };
-    })
+    });
+  const selected = candidates
     .filter((entry) => entry.score >= minScore)
-    .sort((a, b) => b.score - a.score || a.handIndex - b.handIndex);
-
-  return candidates[0] || null;
+    .sort((a, b) => b.score - a.score || a.handIndex - b.handIndex)[0] || null;
+  onDecision?.({ candidates, selected, minScore });
+  return selected;
 }
 
 function fusionLifeGain(card) {

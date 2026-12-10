@@ -118,7 +118,7 @@ test("selected field monsters expose a unified contextual action dock", () => {
   assert.match(css, /\.field-battle-preview\[data-preview-mode="intent"\][\s\S]*grid-template-columns: max-content minmax\(0, 1fr\)/);
   assert.match(app, /fieldAttackBtn: document\.querySelector\("#fieldAttackBtn"\)/);
   assert.match(app, /fieldModeBtn: document\.querySelector\("#fieldModeBtn"\)/);
-  assert.match(app, /els\.fieldAttackBtn\?\.addEventListener\("click", prepareSelectedMonsterAttack\)/);
+  assert.match(app, /els\.fieldAttackBtn\?\.addEventListener\("click", handleFieldAttackAction\)/);
   assert.match(app, /els\.fieldModeBtn\?\.addEventListener\("click", toggleSelectedMode\)/);
   assert.match(app, /els\.fieldDetailBtn\?\.addEventListener\("click", openSelectedMonsterDetail\)/);
   assert.match(app, /els\.fieldCancelBtn\?\.addEventListener\("click", cancelSelectedMonsterAction\)/);
@@ -209,7 +209,7 @@ test("compact workspaces keep field and hand in fixed viewport rows", () => {
   assert.match(css, /@media \(max-width: 1040px\)[\s\S]*#app\s*\{[\s\S]*height: 100dvh;[\s\S]*grid-template-rows: auto minmax\(0, 1fr\) clamp\(226px, 34dvh, 278px\);[\s\S]*overflow: hidden;/);
   assert.match(css, /@media \(max-width: 720px\)[\s\S]*#app\s*\{[\s\S]*--mobile-hand-height: clamp\(242px, 36dvh, 296px\);[\s\S]*grid-template-rows: auto minmax\(0, 1fr\) var\(--mobile-hand-height\);/);
   assert.match(css, /@media \(max-width: 720px\)[\s\S]*\.workspace-drawer\s*\{[\s\S]*transform: translateY/);
-  assert.match(css, /@media \(orientation: landscape\) and \(max-height: 540px\) and \(max-width: 1040px\)[\s\S]*grid-template-columns: minmax\(0, 1fr\) clamp\(226px, 31vw, 300px\);/);
+  assert.match(css, /@media \(orientation: landscape\) and \(max-height: 540px\) and \(max-width: 1040px\)[\s\S]*--short-workspace-width: clamp\(226px, 31vw, 300px\);\s*grid-template-columns: minmax\(0, 1fr\) var\(--short-workspace-width\);/);
 });
 
 test("compact utility controls and effects yield the battlefield to gameplay", () => {

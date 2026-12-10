@@ -16,7 +16,7 @@ import {
   fusionSummonFailureMessage,
   splitTokenFailureMessage,
   tributeSummonFailureMessage,
-  turnLabel
+  turnStatusView
 } from "../src/view-model.js";
 
 test("builds phase and turn labels from state", () => {
@@ -28,10 +28,26 @@ test("builds phase and turn labels from state", () => {
   assert.equal(phaseLabel({ started: true, phase: "main" }), "主要阶段");
   assert.equal(phaseLabel({ started: true, phase: "battle" }), "战斗阶段");
 
-  assert.equal(turnLabel({ started: false }), "点击开始");
-  assert.equal(turnLabel({ started: true, paused: true }), "暂停中");
-  assert.equal(turnLabel({ started: true, actionWindow: "targetSelect" }), "选择效果目标");
-  assert.equal(turnLabel({ started: true, turn: "ai" }), "AI 正在行动");
+  assert.equal(turnStatusView({ started: false }).text, "点击开始");
+  assert.equal(turnStatusView({ started: true, paused: true }).text, "暂停中");
+  assert.equal(turnStatusView({ started: true, actionWindow: "targetSelect" }).text, "选择效果目标");
+  assert.equal(turnStatusView({ started: true, turn: "ai" }).text, "AI 正在行动");
+});
+
+test("turn status distinguishes draw, settlement, available actions, and automatic handoff", () => {
+  const active = { started: true, turn: "player", phase: "main" };
+  assert.equal(turnStatusView({ ...active, turn: "ai", phase: "draw" }).text, "对手正在抽卡");
+  assert.equal(turnStatusView({ ...active, phase: "draw" }).text, "抽卡后可行动");
+  assert.equal(turnStatusView({ ...active, phase: "draw", pendingOpeningDraw: true }).text, "点击任意位置抽卡");
+  assert.equal(turnStatusView({ ...active, actionWindow: "resolution" }).text, "等待效果结算");
+  assert.equal(turnStatusView({ ...active, turn: "ai", pendingTrapChoice: {} }).text, "可响应陷阱");
+  assert.equal(turnStatusView(active, { canEndTurn: true, hasAction: true }).text, "你的回合 · 可行动");
+  assert.equal(turnStatusView(active, { canEndTurn: true }).text, "可结束回合");
+  const autoEnd = turnStatusView({ ...active, actionWindow: "autoEnd", autoEnding: true }, { canEndTurn: true });
+  assert.equal(autoEnd.text, "即将自动结束");
+  assert.deepEqual(duelHintView({ ...active, scenarioId: "target", scenarioGoal: "选择目标", statusHint: autoEnd.hint }), {
+    text: "本回合即将自动结束", kind: "status", title: ""
+  });
 });
 
 test("builds contextual duel hints", () => {
@@ -242,6 +258,7 @@ test("describes tribute progress with the summon card, selected names, and remai
     requirementText: "召唤「坠星巨卫」需要解放 2 只怪兽。",
     selectionText: "已选择 1 / 2：星火信使",
     instructionText: "还差 1 只解放素材。请选择第 2 只解放素材。",
+    compactText: "坠星巨卫\n祭品 1 / 2 · 还差 1 只",
     text: "召唤「坠星巨卫」需要解放 2 只怪兽。\n已选择 1 / 2：星火信使\n还差 1 只解放素材。请选择第 2 只解放素材。"
   });
 
@@ -255,6 +272,7 @@ test("describes tribute progress with the summon card, selected names, and remai
   assert.equal(complete.remainingCount, 0);
   assert.equal(complete.selectionText, "已选择 2 / 2：星火信使、微光机巧卫");
   assert.equal(complete.instructionText, "解放素材已齐，确认后完成祭品召唤。");
+  assert.equal(complete.compactText, "坠星巨卫\n祭品 2 / 2 · 已齐备");
 });
 
 test("explains which tribute targets are selectable and why others are blocked", () => {
@@ -323,6 +341,7 @@ test("describes fusion target, selected materials, and the missing recipe entry"
     requirementText: "需要素材：赤焰幼龙、疾风术士。",
     selectionText: "已选择 1 / 2：赤焰幼龙（场上）",
     remainingText: "还缺素材：疾风术士。",
+    compactText: "焰岚合星者\n素材 1 / 2 · 还缺 疾风术士",
     text: "融合召唤「焰岚合星者」\n需要素材：赤焰幼龙、疾风术士。\n已选择 1 / 2：赤焰幼龙（场上）\n还缺素材：疾风术士。"
   });
 
@@ -338,12 +357,14 @@ test("describes fusion target, selected materials, and the missing recipe entry"
   assert.equal(complete.complete, true);
   assert.equal(complete.selectionText, "已选择 2 / 2：赤焰幼龙（场上）、疾风术士（手牌）");
   assert.equal(complete.remainingText, "素材齐备，确认后完成融合召唤。");
+  assert.equal(complete.compactText, "焰岚合星者\n素材 2 / 2 · 已齐备");
 });
 
 test("prompts for a fusion result before showing a material recipe", () => {
   const display = buildFusionSelectionDisplay({ sourceName: "星魂融合", needsResult: true });
   assert.equal(display.titleText, "发动「星魂融合」");
   assert.equal(display.requirementText, "请选择要融合召唤的怪兽。");
+  assert.equal(display.compactText, "星魂融合 · 选择融合结果");
   assert.equal(display.text, "发动「星魂融合」\n请选择要融合召唤的怪兽。");
   assert.equal(display.complete, false);
 });
