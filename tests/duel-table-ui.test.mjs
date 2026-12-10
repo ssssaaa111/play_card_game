@@ -209,7 +209,7 @@ test("compact workspaces keep field and hand in fixed viewport rows", () => {
   assert.match(css, /@media \(max-width: 1040px\)[\s\S]*#app\s*\{[\s\S]*height: 100dvh;[\s\S]*grid-template-rows: auto minmax\(0, 1fr\) clamp\(226px, 34dvh, 278px\);[\s\S]*overflow: hidden;/);
   assert.match(css, /@media \(max-width: 720px\)[\s\S]*#app\s*\{[\s\S]*--mobile-hand-height: clamp\(242px, 36dvh, 296px\);[\s\S]*grid-template-rows: auto minmax\(0, 1fr\) var\(--mobile-hand-height\);/);
   assert.match(css, /@media \(max-width: 720px\)[\s\S]*\.workspace-drawer\s*\{[\s\S]*transform: translateY/);
-  assert.match(css, /@media \(orientation: landscape\) and \(max-height: 540px\) and \(max-width: 1040px\)[\s\S]*grid-template-columns: minmax\(0, 1fr\) clamp\(226px, 31vw, 300px\);/);
+  assert.match(css, /@media \(orientation: landscape\) and \(max-height: 540px\) and \(max-width: 1040px\)[\s\S]*--short-workspace-width: clamp\(226px, 31vw, 300px\);\s*grid-template-columns: minmax\(0, 1fr\) var\(--short-workspace-width\);/);
 });
 
 test("compact utility controls and effects yield the battlefield to gameplay", () => {

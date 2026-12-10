@@ -5001,7 +5001,8 @@ body:has(.phase-stage.is-active) .toast.show {
 
 @media (orientation: landscape) and (max-height: 540px) and (max-width: 1040px) {
   #app {
-    grid-template-columns: minmax(0, 1fr) clamp(226px, 31vw, 300px);
+    --short-workspace-width: clamp(226px, 31vw, 300px);
+    grid-template-columns: minmax(0, 1fr) var(--short-workspace-width);
     grid-template-rows: auto minmax(0, 1fr);
     gap: 6px;
   }
@@ -5048,6 +5049,14 @@ body:has(.phase-stage.is-active) .toast.show {
     grid-template-rows: 44px minmax(0, 1fr);
   }
 
+  body[data-duel-selection="none"] #app .arena.duel-table {
+    z-index: 2;
+  }
+
+  body[data-duel-selection="none"] #app .hand-panel {
+    z-index: 1;
+  }
+
   .hand-title {
     visibility: hidden;
     pointer-events: none;
@@ -5060,7 +5069,7 @@ body:has(.phase-stage.is-active) .toast.show {
     bottom: auto;
     left: auto;
     z-index: 25;
-    width: calc(clamp(226px, 31vw, 300px) - 16px);
+    width: calc(var(--short-workspace-width) - 16px);
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-auto-flow: row;
     gap: 4px;
@@ -5070,6 +5079,84 @@ body:has(.phase-stage.is-active) .toast.show {
     min-width: 0;
     min-height: 40px;
     padding: 4px 6px;
+  }
+
+  .workspace-drawer {
+    position: fixed;
+    top: calc(max(8px, var(--safe-area-top)) + 106px);
+    right: max(8px, var(--safe-area-right));
+    bottom: max(8px, var(--safe-area-bottom));
+    left: auto;
+    width: calc(var(--short-workspace-width) - 16px);
+    gap: 5px;
+    padding: 7px;
+    transform: translateX(calc(100% + 16px));
+    transition: none;
+  }
+
+  .workspace-drawer-head {
+    min-height: 34px;
+    padding-bottom: 4px;
+  }
+
+  .timeline-drawer .workspace-drawer-head strong {
+    font-size: 12px;
+  }
+
+  .workspace-drawer .workspace-drawer-kicker,
+  .workspace-drawer .tip,
+  .timeline-overview,
+  .timeline-view-controls > span,
+  .chain-history-toggle-copy small {
+    display: none;
+  }
+
+  .workspace-drawer .drawer-close {
+    width: 34px;
+    height: 32px;
+  }
+
+  .detail-drawer {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .timeline-drawer {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .timeline-drawer .timeline-toolbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .timeline-drawer .timeline-filters {
+    gap: 1px;
+    padding: 1px;
+  }
+
+  .timeline-drawer .timeline-filters button {
+    min-height: 28px;
+    padding: 2px 0;
+    white-space: nowrap;
+  }
+
+  .timeline-drawer .timeline-view-controls {
+    grid-template-columns: 23px 32px 23px;
+    gap: 2px;
+  }
+
+  .timeline-drawer .timeline-list {
+    flex: 1 1 0;
+  }
+
+  .timeline-drawer .chain-history-toggle {
+    min-height: 34px;
+  }
+
+  .timeline-drawer .chain-history-list {
+    max-height: min(26dvh, 122px);
   }
 
   body:not([data-duel-selection="none"]) .workspace-tabs {
@@ -5178,14 +5265,19 @@ body:has(.phase-stage.is-active) .toast.show {
   }
 
   #app .duel-table .field {
-    --support-track-size: 31px;
-    inset: 44px 0 0;
+    --field-top-inset: 44px;
+    --support-track-size: min(28px, 16%);
+    inset: var(--field-top-inset) 0 0;
     grid-template-rows:
-      minmax(54px, 1fr)
+      minmax(0, 1fr)
       var(--support-track-size)
       18px
       var(--support-track-size)
-      minmax(54px, 1fr);
+      minmax(0, 1fr);
+  }
+
+  #app .duel-table .center-line {
+    min-height: 0;
   }
 
   #app .duel-table #duelHint[data-kind="objective"],
@@ -5200,10 +5292,6 @@ body:has(.phase-stage.is-active) .toast.show {
 
   #app .duel-table .player-card {
     height: 38px;
-  }
-
-  .workspace-drawer {
-    top: 44px;
   }
 
   body[data-duel-selection="target"] .toast {

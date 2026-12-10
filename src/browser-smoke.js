@@ -9456,13 +9456,46 @@ async function runAttackDoubleClickMultiTargetSmoke(ctx) {
   setSmokeStatus("passed", smokeName);
 }
 
-async function runShortLandscapeAttackPreviewSmoke(ctx) {
-  const smokeName = "short-landscape-attack-preview-basic";
+async function runShortLandscapeAttackPreviewSmoke(ctx, { workspace = false } = {}) {
+  const smokeName = workspace ? "short-landscape-workspace-basic" : "short-landscape-attack-preview-basic";
   setSmokeStatus("running", smokeName);
   await startSmokeDuel(ctx, "target");
   const { aiField, duelArena, fieldAttackBtn, fieldBattlePreview, fieldCancelBtn, fieldModeBtn } = ctx.els;
   const lpBefore = ctx.state.ai.lp;
   const attackCount = countGameEvents(ctx.state, "ATTACK_DECLARED");
+  if (workspace) {
+    const detailToggle = document.querySelector("#detailDrawerToggle");
+    const timelineToggle = document.querySelector("#timelineDrawerToggle");
+    const detailDrawer = document.querySelector("#detailDrawer");
+    const timelineDrawer = document.querySelector("#timelineDrawer");
+    const arenaRight = duelArena.getBoundingClientRect().right;
+    const tabs = detailToggle.closest(".workspace-tabs").getBoundingClientRect();
+    const field = ctx.els.playerField.closest(".field").getBoundingClientRect();
+    if (tabs.left < arenaRight || tabs.right > window.innerWidth ||
+        ctx.els.playerField.getBoundingClientRect().bottom > field.bottom + 1) {
+      throw new Error(`${smokeName}: workspace tabs and monster row must fit in their own columns`);
+    }
+    const openDrawer = async (toggle, drawer) => {
+      clickSmokeElementCenter(toggle, `${smokeName}: open ${drawer.id}`);
+      await waitForSmoke(() => drawer.classList.contains("is-open") && Number(getComputedStyle(drawer).opacity) > 0.99,
+        `${smokeName}: ${drawer.id} is visible`);
+      const bounds = drawer.getBoundingClientRect();
+      if (bounds.left < arenaRight || bounds.top < tabs.bottom || bounds.bottom > window.innerHeight || bounds.height < 150) {
+        throw new Error(`${smokeName}: ${drawer.id} must have room below the tabs`);
+      }
+    };
+    await openDrawer(detailToggle, detailDrawer);
+    clickSmokeElementCenter(detailDrawer.querySelector(".drawer-close"), `${smokeName}: close details`);
+    if (detailDrawer.classList.contains("is-open") || document.activeElement !== detailToggle) {
+      throw new Error(`${smokeName}: closing details should focus its tab`);
+    }
+    await openDrawer(timelineToggle, timelineDrawer);
+    const battleFilter = timelineDrawer.querySelector('[data-timeline-filter="battle"]');
+    clickSmokeElementCenter(battleFilter, `${smokeName}: filter battle records`);
+    if (timelineDrawer.dataset.timelineView !== "battle" || ctx.els.timeline.clientHeight < 70) {
+      throw new Error(`${smokeName}: records must have usable filter targets and a readable list`);
+    }
+  }
   const clickTarget = (index) => clickSmokeElementCenter(fieldSlot(ctx.els, "ai", index), `${smokeName}: choose target ${index}`);
   const assertPreview = (index, targetName, damageText) => {
     const previewRect = fieldBattlePreview.getBoundingClientRect();
@@ -9479,6 +9512,9 @@ async function runShortLandscapeAttackPreviewSmoke(ctx) {
   };
 
   clickSmokeElementCenter(fieldCard(ctx.els, "player", "star-lancer"), `${smokeName}: select the attacker`);
+  if (workspace && document.querySelector("#timelineDrawer").classList.contains("is-open")) {
+    throw new Error(`${smokeName}: tapping the monster should close the open drawer and select the card`);
+  }
   clickSmokeElementCenter(fieldAttackBtn, `${smokeName}: open target selection`);
   if (!fieldAttackBtn.disabled || fieldBattlePreview.dataset.previewMode !== "intent") {
     throw new Error(`${smokeName}: a multi-target attack needs a target before confirmation`);
@@ -11735,6 +11771,7 @@ export function scheduleBrowserSmoke({ smoke = "", state, els, currentPlayerActi
     "mode-auto-end": runModeAutoEndSmoke,
     "attack-double-click-multi-target-basic": runAttackDoubleClickMultiTargetSmoke,
     "short-landscape-attack-preview-basic": runShortLandscapeAttackPreviewSmoke,
+    "short-landscape-workspace-basic": (ctx) => runShortLandscapeAttackPreviewSmoke(ctx, { workspace: true }),
     "ai-mode-event": runAiModeEventSmoke,
     "invalid-spell-auto-end": runInvalidSpellAutoEndSmoke,
     "pause-detail": runPauseDetailSmoke,

@@ -436,7 +436,9 @@ export function createDuelTableController(documentRef = document) {
 
   detailToggle?.addEventListener("click", () => toggleDrawer("detail"));
   timelineToggle?.addEventListener("click", () => toggleDrawer("timeline"));
-  detailClose?.addEventListener("click", () => setDrawer("detail", false));
+  detailClose?.addEventListener("click", () => {
+    if (setDrawer("detail", false)) detailToggle?.focus({ preventScroll: true });
+  });
   timelineClose?.addEventListener("click", () => {
     if (setDrawer("timeline", false)) timelineToggle?.focus({ preventScroll: true });
   });
@@ -452,7 +454,7 @@ export function createDuelTableController(documentRef = document) {
   timeline?.addEventListener("pointerup", stopTimelineDrag);
   timeline?.addEventListener("pointercancel", stopTimelineDrag);
   timeline?.addEventListener("scroll", syncTimelineScrollPosition, { passive: true });
-  field?.addEventListener("click", closeCompactDrawer);
+  field?.addEventListener("click", closeCompactDrawer, { capture: true });
   hand?.addEventListener("click", closeCompactDrawer);
   hand?.addEventListener("scroll", syncHandViewport, { passive: true });
   window.addEventListener("resize", syncHandViewport);
@@ -593,6 +595,7 @@ export function createDuelTableController(documentRef = document) {
       timeline?.removeEventListener("pointerup", stopTimelineDrag);
       timeline?.removeEventListener("pointercancel", stopTimelineDrag);
       timeline?.removeEventListener("scroll", syncTimelineScrollPosition);
+      field?.removeEventListener("click", closeCompactDrawer, { capture: true });
       hand?.removeEventListener("scroll", syncHandViewport);
       window.removeEventListener("resize", syncHandViewport);
       if (handViewportFrame) cancelAnimationFrame(handViewportFrame);
