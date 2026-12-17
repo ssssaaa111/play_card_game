@@ -4,8 +4,9 @@ import { join } from "node:path";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const out = join(root, ".tmp", "star-card-duel-static");
-const endpoint = process.env.DUEL_GUEST_URL || "";
-if (endpoint && !["ws://127.0.0.1:5315/duel", "wss://star-duel-rooms.baizunhui.workers.dev/duel"].includes(endpoint)) {
+const productionSocket = "wss://play-card-game-6lm.pages.dev/duel";
+const endpoint = process.env.DUEL_GUEST_URL ?? (process.env.CF_PAGES_BRANCH === "codex/pvp-online-duel" ? productionSocket : "");
+if (endpoint && !["ws://127.0.0.1:5315/duel", productionSocket].includes(endpoint)) {
   throw new Error("Unexpected guest endpoint");
 }
 
