@@ -16,7 +16,7 @@ let html = "";
 for (const page of endpoint ? ["index.html", "online.html", "watch.html"] : ["index.html"]) {
   let content = await readFile(join(root, page), "utf8");
   if (!endpoint) {
-    content = content.replace(/^ *<a [^>]*href="\/online\.html"[^>]*>.*?<\/a>\r?\n/m, "");
+    content = content.replace(/^ *<a [^>]*href="\/online\.html"[^>]*>.*?<\/a>\r?\n/gm, "");
     if (content.includes("online.html")) throw new Error("Unexpected multiplayer link");
   } else if (page !== "index.html") {
     content = content.replace("<head>", `<head><meta name="guest-duel" content="${endpoint}">`)
