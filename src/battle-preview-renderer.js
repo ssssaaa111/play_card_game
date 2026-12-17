@@ -55,6 +55,14 @@ export function renderBattlePreviewElement(doc, root, preview) {
   root.dataset.previewMode = preview?.mode || "empty";
   if (!preview) return true;
 
+  if (root.dataset.compact === "true" && preview.compact) {
+    const heading = appendTextElement(doc, root, "div", "battle-preview-title", "");
+    appendTextElement(doc, heading, "span", "", preview.compact.title);
+    if (preview.mode !== "intent") appendTextElement(doc, heading, "strong", "", preview.badge);
+    appendTextElement(doc, root, "strong", "battle-preview-damage", preview.compact.detail);
+    return true;
+  }
+
   const title = doc.createElement("div");
   title.className = "battle-preview-title";
   appendTextElement(doc, title, "span", "", preview.mode === "intent" ? "攻击目标预览" : "攻击结算预览");

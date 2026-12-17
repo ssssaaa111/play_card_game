@@ -219,7 +219,7 @@ export function createDuelTableController(documentRef = document) {
   }
 
   function startTimelineDrag(event) {
-    if (!timeline || event.button !== 0 || event.target.closest("button, a, input, select")) return;
+    if (!timeline || event.pointerType === "touch" || event.button !== 0 || event.target.closest("button, a, input, select")) return;
     if (timeline.scrollHeight <= timeline.clientHeight && timeline.scrollWidth <= timeline.clientWidth) return;
     timelineDrag = {
       pointerId: event.pointerId,
@@ -436,8 +436,12 @@ export function createDuelTableController(documentRef = document) {
 
   detailToggle?.addEventListener("click", () => toggleDrawer("detail"));
   timelineToggle?.addEventListener("click", () => toggleDrawer("timeline"));
-  detailClose?.addEventListener("click", () => setDrawer("detail", false));
-  timelineClose?.addEventListener("click", () => setDrawer("timeline", false));
+  detailClose?.addEventListener("click", () => {
+    if (setDrawer("detail", false)) detailToggle?.focus({ preventScroll: true });
+  });
+  timelineClose?.addEventListener("click", () => {
+    if (setDrawer("timeline", false)) timelineToggle?.focus({ preventScroll: true });
+  });
   const timelineFilterHandler = (event) => setTimelineFilter(event.currentTarget.dataset.timelineFilter);
   for (const button of timelineFilters) button.addEventListener("click", timelineFilterHandler);
   const timelineZoomOutHandler = () => changeTimelineScale(-1);
@@ -450,7 +454,7 @@ export function createDuelTableController(documentRef = document) {
   timeline?.addEventListener("pointerup", stopTimelineDrag);
   timeline?.addEventListener("pointercancel", stopTimelineDrag);
   timeline?.addEventListener("scroll", syncTimelineScrollPosition, { passive: true });
-  field?.addEventListener("click", closeCompactDrawer);
+  field?.addEventListener("click", closeCompactDrawer, { capture: true });
   hand?.addEventListener("click", closeCompactDrawer);
   hand?.addEventListener("scroll", syncHandViewport, { passive: true });
   window.addEventListener("resize", syncHandViewport);
@@ -462,7 +466,7 @@ export function createDuelTableController(documentRef = document) {
   });
 
   documentRef.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
+    if (event.key !== "Escape" || event.defaultPrevented) return;
     if (utilityMenu && !utilityMenu.hidden) {
       setUtilityMenu(false);
       utilityToggle?.focus();
@@ -591,6 +595,7 @@ export function createDuelTableController(documentRef = document) {
       timeline?.removeEventListener("pointerup", stopTimelineDrag);
       timeline?.removeEventListener("pointercancel", stopTimelineDrag);
       timeline?.removeEventListener("scroll", syncTimelineScrollPosition);
+      field?.removeEventListener("click", closeCompactDrawer, { capture: true });
       hand?.removeEventListener("scroll", syncHandViewport);
       window.removeEventListener("resize", syncHandViewport);
       if (handViewportFrame) cancelAnimationFrame(handViewportFrame);

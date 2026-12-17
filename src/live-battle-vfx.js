@@ -73,7 +73,7 @@ export function createLiveBattleVfx({
     paused = false;
   }
 
-  function load(src) {
+  function load(src, timeoutMs = 700) {
     if (!src) return Promise.resolve(null);
     if (!cache.has(src)) {
       cache.set(src, new Promise((resolve) => {
@@ -87,7 +87,7 @@ export function createLiveBattleVfx({
         };
         img.onload = () => settle(img);
         img.onerror = () => settle(null);
-        timer = win.setTimeout(() => settle(null), 700);
+        timer = win.setTimeout(() => settle(null), timeoutMs);
         img.src = src;
       }));
     }
@@ -150,7 +150,8 @@ export function createLiveBattleVfx({
     const sourceUrl = presentation.source ? assetForCard(presentation.source) : portrait(presentation.sourceOwner);
     const targetUrl = presentation.target ? assetForCard(presentation.target) : portrait(presentation.targetOwner);
     const [source, target] = await Promise.all([
-      load(sourceUrl), presentation.kind === "summon" ? Promise.resolve(null) : load(targetUrl)
+      load(sourceUrl, presentation.kind === "summon" ? 2200 : 700),
+      presentation.kind === "summon" ? Promise.resolve(null) : load(targetUrl)
     ]);
     if (token !== serial) return { played: false, cancelled: true };
     if (!source || (presentation.kind !== "summon" && !target)) return { played: false, cancelled: false };

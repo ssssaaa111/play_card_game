@@ -2,6 +2,8 @@ import { DuelClientMessage, DuelServerMessage, createClientMessage } from "./due
 
 function defaultServerUrl() {
   if (typeof window === "undefined") return "ws://127.0.0.1:5178/duel";
+  const guest = globalThis.document?.querySelector('meta[name="guest-duel"]')?.content;
+  if (guest) return guest;
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   const configured = new URLSearchParams(window.location.search).get("duelServer");
   return configured || `${protocol}//${window.location.hostname}:5178/duel`;

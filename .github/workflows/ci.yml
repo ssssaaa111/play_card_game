@@ -142,13 +142,17 @@ jobs:
             DUEL_ROOM_STORE="$RUNNER_TEMP/card-duel-chain-rooms.json" \
             node scripts/duel-server.mjs --port=5181 --scenario=multi-chain-response > online-browser-chain.out.log 2> online-browser-chain.err.log &
           chain_pid=$!
+          DUEL_AUTH_STORE="$RUNNER_TEMP/card-duel-long-chain-auth.json" \
+            DUEL_ROOM_STORE="$RUNNER_TEMP/card-duel-long-chain-rooms.json" \
+            node scripts/duel-server.mjs --port=5187 --scenario=long-chain-response > online-browser-long-chain.out.log 2> online-browser-long-chain.err.log &
+          long_chain_pid=$!
           DUEL_AUTH_STORE="$RUNNER_TEMP/card-duel-expiry-auth.json" \
             DUEL_ROOM_STORE="$RUNNER_TEMP/card-duel-expiry-rooms.json" \
             DUEL_TURN_TIMEOUT_MS=10000 \
             node scripts/duel-server.mjs --port=5183 --scenario=trap-response > online-browser-expiry.out.log 2> online-browser-expiry.err.log &
           expiry_pid=$!
           cleanup() {
-            kill "$frontend_pid" "$duel_pid" "$effect_pid" "$tribute_pid" "$chain_pid" "$latency_pid" "$expiry_pid" "$ack_loss_pid" "$request_loss_pid" "$request_timeout_pid" 2>/dev/null || true
+            kill "$frontend_pid" "$duel_pid" "$effect_pid" "$tribute_pid" "$chain_pid" "$long_chain_pid" "$latency_pid" "$expiry_pid" "$ack_loss_pid" "$request_loss_pid" "$request_timeout_pid" 2>/dev/null || true
           }
           trap cleanup EXIT
 
@@ -163,6 +167,7 @@ jobs:
               && curl --fail --silent http://127.0.0.1:5179/health > /dev/null \
               && curl --fail --silent http://127.0.0.1:5180/health > /dev/null \
               && curl --fail --silent http://127.0.0.1:5181/health > /dev/null \
+              && curl --fail --silent http://127.0.0.1:5187/health > /dev/null \
               && curl --fail --silent http://127.0.0.1:5183/health > /dev/null; then
               ready=1
               break
@@ -217,6 +222,12 @@ jobs:
             --artifact-dir .tmp/online-browser-smoke/chains \
             --timeout-ms 45000
           npm run smoke:online-browser -- \
+            --long-chain \
+            --frontend-url http://127.0.0.1:5177 \
+            --duel-server-url http://127.0.0.1:5187 \
+            --artifact-dir .tmp/online-browser-smoke/long-chain \
+            --timeout-ms 45000
+          npm run smoke:online-browser -- \
             --selection-expiry \
             --frontend-url http://127.0.0.1:5177 \
             --duel-server-url http://127.0.0.1:5183 \
@@ -247,6 +258,8 @@ jobs:
             online-browser-tributes.err.log
             online-browser-chain.out.log
             online-browser-chain.err.log
+            online-browser-long-chain.out.log
+            online-browser-long-chain.err.log
             online-browser-expiry.out.log
             online-browser-expiry.err.log
           if-no-files-found: warn

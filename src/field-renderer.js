@@ -300,6 +300,7 @@ export function renderMonsterZones({
   targetableAt = () => false,
   targetSelectedAt = () => false,
   attackTargetableAt = () => false,
+  attackChosenAt = () => false,
   attackReadinessAt = () => null,
   selectedTributeIndexes = [],
   selectedFusionIndexes = [],
@@ -321,6 +322,7 @@ export function renderMonsterZones({
     const targetable = targetableAt(index);
     const targetSelected = targetSelectedAt(index);
     const attackTargetable = attackTargetableAt(index);
+    const attackChosen = attackTargetable && attackChosenAt(index);
     const attackReadiness = attackReadinessAt(index);
     const primaryState = primaryStateAt(index);
     const materialTarget = materialTargetAt(index);
@@ -360,6 +362,7 @@ export function renderMonsterZones({
     slot.dataset.testid = `${owner}-field-${index}`;
     if (card) slot.dataset.cardUid = card.uid || card.id || "";
     addClasses(slot, view.slotClasses);
+    slot.classList.toggle("attack-target-chosen", attackChosen);
     if (view.materialState) slot.dataset.materialState = view.materialState;
     if (view.materialReason) slot.dataset.materialReason = view.materialReason;
     if (view.targetState) slot.dataset.targetState = view.targetState;
@@ -385,7 +388,7 @@ export function renderMonsterZones({
     const ariaLabel = primaryState && view.fieldStateLabel && view.fieldState !== "selected"
       ? view.ariaLabel.replace(view.fieldStateLabel, primaryState.label) : view.ariaLabel;
     slot.setAttribute("aria-label", primaryState && !ariaLabel.includes(primaryState.label) ? `${ariaLabel}，${primaryState.label}` : ariaLabel);
-    slot.setAttribute("aria-pressed", String(view.targetSelected));
+    slot.setAttribute("aria-pressed", String(view.targetSelected || attackChosen));
     slot.addEventListener("click", () => onSlotClick(index));
     slot.addEventListener("dblclick", (event) => {
       event.preventDefault();

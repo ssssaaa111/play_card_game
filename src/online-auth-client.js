@@ -1,4 +1,6 @@
+const guestMode = Boolean(globalThis.document?.querySelector('meta[name="guest-duel"]'));
 function defaultAuthServerUrl() {
+  if (guestMode) return window.location.origin;
   if (typeof window === "undefined") return "http://127.0.0.1:5178";
   const duelServer = new URLSearchParams(window.location.search).get("duelServer");
   if (duelServer) {
@@ -20,6 +22,10 @@ export class OnlineAuthClient {
   }
 
   async session() {
+    if (guestMode) {
+      this.account = { id: "guest", handle: "访客", displayName: "决斗者", guest: true };
+      return { authenticated: true, account: this.account };
+    }
     const data = await this.#request("/auth/session");
     this.account = data.authenticated ? data.account : null;
     return data;

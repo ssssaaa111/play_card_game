@@ -6,9 +6,16 @@ import { spawn } from "node:child_process";
 import { removeBrowserProfileDir } from "./browser-smoke-cleanup.mjs";
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:5177";
+const DEFAULT_SMOKE_VIEWPORT = { width: 1280, height: 820 };
 const DEFAULT_VIRTUAL_TIME_BUDGET_MS = 60000;
 const SMOKE_VIRTUAL_BUDGETS = {
-  "trio-gauntlet-demo": 240000
+  "trio-gauntlet-demo": 240000,
+  "trio-ascension-attack-opening": 240000,
+  "trio-ascension-hold-opening": 240000,
+  "trio-ascension-attack-rebuild": 360000,
+  "trio-ascension-hold-rebuild": 360000,
+  "trio-ascension-attack-late": 580000,
+  "trio-ascension-hold-late": 580000
 };
 const SMOKE_VIEWPORTS = {
   "spectator-layout-desktop": { width: 1920, height: 1080 },
@@ -22,6 +29,8 @@ const SMOKE_VIEWPORTS = {
   "responsive-workbench-wide-basic": { width: 1700, height: 1000 },
   "responsive-workbench-4k-basic": { width: 3840, height: 2160 },
   "mobile-hand-choice-fit-basic": { width: 390, height: 844 },
+  "portrait-chain-resolution-review": { width: 342, height: 666 },
+  "short-desktop-ai-card-reveal-queue": { width: 1150, height: 716 },
   "objective-hierarchy-mobile-basic": { width: 390, height: 844 },
   "campaign-objective-tracker-basic": { width: 768, height: 1024 },
   "pre-duel-deck-scroll-preview": { width: 390, height: 844 },
@@ -29,6 +38,16 @@ const SMOKE_VIEWPORTS = {
   "hand-reorder-basic": { width: 390, height: 844 },
   // Headless Chrome applies --window-size to the outer window on Windows; this yields an 844x390 content viewport.
   "landscape-hand-choice-fit-basic": { width: 866, height: 488 },
+  "short-landscape-target-picker-basic": { width: 590, height: 394 },
+  "short-landscape-tribute-basic": { width: 590, height: 394 },
+  "short-landscape-fusion-materials-basic": { width: 590, height: 394 },
+  "short-landscape-fusion-result-basic": { width: 590, height: 394 },
+  "short-landscape-attack-preview-basic": { width: 590, height: 394 },
+  "short-landscape-workspace-basic": { width: 502, height: 418 },
+  "short-landscape-direct-attack-basic": { width: 590, height: 394 },
+  "short-landscape-trap-decline-basic": { width: 590, height: 394 },
+  "short-landscape-trap-resolution-basic": { width: 590, height: 394 },
+  "short-landscape-turn-handoff-basic": { width: 590, height: 394 },
   "fusion-occlusion-desktop": { width: 1280, height: 720 },
   "fusion-occlusion-tablet": { width: 768, height: 1024 },
   "fusion-occlusion-landscape": { width: 1024, height: 600 },
@@ -43,13 +62,29 @@ const DEFAULT_SMOKES = [
   "custom-deck-editor-desktop",
   "game-over-event",
   "mode-auto-end",
+  "turn-handoff-basic",
+  "short-landscape-turn-handoff-basic",
   "battle-trap",
   "basic-expansion",
   "chain-trap-choice",
+  "chain-resolution-review",
+  "portrait-chain-resolution-review",
+  "pause-detail",
+  "ai-card-reveal-queue",
+  "short-desktop-ai-card-reveal-queue",
   "combo-spell",
   "equipment-spell",
   "effect-marker-stacking-basic",
   "support-target-readability-basic",
+  "short-landscape-target-picker-basic",
+  "short-landscape-tribute-basic",
+  "short-landscape-fusion-materials-basic",
+  "short-landscape-fusion-result-basic",
+  "short-landscape-attack-preview-basic",
+  "short-landscape-workspace-basic",
+  "short-landscape-direct-attack-basic",
+  "short-landscape-trap-decline-basic",
+  "short-landscape-trap-resolution-basic",
   "ai-fusion-planning-basic",
   "fusion-occlusion-desktop",
   "fusion-occlusion-tablet",
@@ -64,6 +99,9 @@ const DEFAULT_SMOKES = [
   "trio-staged-tribute-planning-basic",
   "trio-live-turn-replanning-basic",
   "trio-omega-ascension-opening-basic",
+  "trio-star-rebuild-hold",
+  "trio-star-rebuild-cut",
+  "trio-star-pressured-rebuild",
   "trio-phase-transition-basic",
   "trio-adaptive-counter-basic",
   "trio-backrow-counter-basic",
@@ -223,7 +261,7 @@ async function runSmoke({ smoke, baseUrl, timeoutMs, browserBin, seed = "" }) {
       profileDir,
       url,
       timeoutMs,
-      viewport: SMOKE_VIEWPORTS[smoke] || null,
+      viewport: SMOKE_VIEWPORTS[smoke] || DEFAULT_SMOKE_VIEWPORT,
       virtualTimeBudgetMs: SMOKE_VIRTUAL_BUDGETS[smoke] || DEFAULT_VIRTUAL_TIME_BUDGET_MS
     });
     const { status, detail } = smokeStatusFromDom(result.stdout);
@@ -234,7 +272,7 @@ async function runSmoke({ smoke, baseUrl, timeoutMs, browserBin, seed = "" }) {
       const diagnostic = result.stderr.trim() || result.stdout.slice(0, 500);
       throw new Error(`${smoke} ${status || "missing-status"} ${detail ? `(${detail})` : ""}\n${diagnostic}`);
     }
-    console.log(`${smoke} passed ${detail ? `(${detail})` : ""}`);
+    return { smoke, detail };
   } catch (error) {
     smokeError = error;
     try {
@@ -259,16 +297,21 @@ async function runSmoke({ smoke, baseUrl, timeoutMs, browserBin, seed = "" }) {
   }
 }
 
-async function main() {
-  const options = parseArgs(process.argv.slice(2));
+export async function runBrowserSmokes(options, onPass = () => {}) {
   const browserBin = resolveBrowserBin();
   await assertServerReachable(options.baseUrl);
+  const results = [];
   for (const smoke of options.smokes) {
-    await runSmoke({ ...options, smoke, browserBin });
+    const result = await runSmoke({ ...options, smoke, browserBin });
+    results.push(result);
+    onPass(result);
   }
+  return results;
 }
 
-main().catch((error) => {
+if (import.meta.main) runBrowserSmokes(parseArgs(process.argv.slice(2)), ({ smoke, detail }) => {
+  console.log(`${smoke} passed ${detail ? `(${detail})` : ""}`);
+}).catch((error) => {
   if (process.env.GITHUB_ACTIONS) {
     const message = String(error.message || error).split("\n")[0].slice(0, 2000).replaceAll("%", "%25").replaceAll("\r", "%0D");
     console.error(`::error title=Browser smoke failure::${message}`);
