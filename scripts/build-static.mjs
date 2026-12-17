@@ -1,4 +1,6 @@
-import { cp, lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import sharp from "sharp";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
@@ -12,6 +14,26 @@ if (endpoint && !["ws://127.0.0.1:5315/duel", productionSocket].includes(endpoin
 
 await rm(out, { recursive: true, force: true });
 await mkdir(join(out, "src"), { recursive: true });
+// Preserve atlas coordinates and transparency. Only publish runtime art, never the source archive.
+const artDir = join(out, "assets", "art");
+await mkdir(artDir, { recursive: true });
+const artwork = new Map();
+for (const file of await readdir(join(root, "assets"), { withFileTypes: true })) {
+  if (!file.isFile() || !/^(monster-|card-art-).*\.png$/.test(file.name)) continue;
+  const bytes = await sharp(join(root, "assets", file.name)).webp({ quality: 80 }).toBuffer();
+  const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 12);
+  const name = file.name.replace(/\.png$/, `.${hash}.webp`);
+  await writeFile(join(artDir, name), bytes);
+  artwork.set(file.name, `art/${name}`);
+}
+function artPath(file) {
+  if (!artwork.has(file)) throw new Error(`Missing card artwork: ${file}`);
+  return artwork.get(file);
+}
+await writeFile(join(out, "_headers"), "/assets/art/*\n  Cache-Control: public, max-age=31536000, immutable\n");
+const hints = ["card-art-spells-01.png", "card-art-traps-01.png"].map(file =>
+  `<link rel="preload" as="image" fetchpriority="low" href="assets/${artPath(file)}">`
+).join("\n  ");
 let html = "";
 for (const page of endpoint ? ["index.html", "online.html", "watch.html"] : ["index.html"]) {
   let content = await readFile(join(root, page), "utf8");
@@ -23,6 +45,7 @@ for (const page of endpoint ? ["index.html", "online.html", "watch.html"] : ["in
       .replace("当前账号", "好友房").replace('id="logoutButton"', 'id="logoutButton" hidden')
       .replace("登录状态会跨刷新保留；未结束的房间也会按账号自动恢复。", "免注册，昵称仅供展示。请只与好友分享房间码。刷新可重连，服务重启后房间失效。");
   }
+  if (page !== "watch.html") content = content.replace("</head>", `  ${hints}\n</head>`);
   await writeFile(join(out, page), content);
   html += content;
 }
@@ -31,7 +54,8 @@ await cp(join(root, "assets"), join(out, "assets"), {
   recursive: true,
   filter: async path => {
     const info = await lstat(path);
-    return info.isDirectory() || (info.isFile() && /\.(png|wav|mp3|webp|svg|jpg)$/i.test(path));
+    if (info.isDirectory()) return path !== join(root, "assets", "source");
+    return info.isFile() && (/\.(wav|mp3|webp|svg|jpg)$/i.test(path) || /duelist-(ai|player)\.png$/.test(path));
   }
 });
 for (const [, css] of html.matchAll(/href="([\w-]+\.css)/g)) {
@@ -44,6 +68,7 @@ for (const name of modules) {
   for (const [, dependency] of code.matchAll(/(?:from\s+|import\s*\(?\s*)["']\.\/([\w-]+\.js)/g)) {
     modules.add(dependency);
   }
-  await writeFile(join(out, "src", name), code);
+  const published = code.replace(/(?:monster-|card-art-)[\w-]+\.png/g, artPath);
+  await writeFile(join(out, "src", name), published);
 }
 console.log(`Built ${modules.size} browser modules in ${out}`);
