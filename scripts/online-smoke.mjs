@@ -7,6 +7,7 @@ import { DuelClientMessage, DuelServerMessage } from "../src/duel-command.js";
 import { deckPresets } from "../src/data.js";
 
 const serverUrl = process.env.DUEL_SERVER_URL || "ws://127.0.0.1:5178/duel";
+const guestOrigin = process.env.DUEL_GUEST_ORIGIN;
 const responseScenario = process.argv.includes("--scenario=trap-response");
 const customDeckScenario = process.argv.includes("--custom-decks");
 const disconnectTimeoutScenario = process.argv.includes("--disconnect-timeout");
@@ -17,6 +18,7 @@ const authBaseUrl = (() => {
 })();
 
 async function registerSmokeAccount(name) {
+  if (guestOrigin) return null;
   const handle = `smoke_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
   const response = await fetch(`${authBaseUrl}/auth/register`, {
     method: "POST",
@@ -42,7 +44,7 @@ class SmokeClient {
 
   connect() {
     return new Promise((resolve, reject) => {
-      const socket = new WebSocket(serverUrl, { headers: { Cookie: this.cookie } });
+      const socket = new WebSocket(serverUrl, { headers: guestOrigin ? { Origin: guestOrigin } : { Cookie: this.cookie } });
       this.socket = socket;
       socket.once("open", resolve);
       socket.once("error", reject);

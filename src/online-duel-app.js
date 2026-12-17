@@ -313,6 +313,7 @@ function renderAccountState() {
   elements.accountName.textContent = currentAccount ? `@${currentAccount.handle}` : "";
   elements.accountHandle.textContent = currentAccount ? `@${currentAccount.handle}` : "";
   elements.accountBadge.title = currentAccount ? `${currentAccount.displayName} · @${currentAccount.handle}` : "";
+  elements.playerName.readOnly = !currentAccount?.guest;
   elements.playerName.value = currentAccount?.displayName || "决斗者";
   if (!signedIn) {
     publicReport.close();
