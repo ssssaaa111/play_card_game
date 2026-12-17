@@ -2386,6 +2386,10 @@ function renderEvents(view) {
 
 function render(view) {
   if (!view) return;
+  if (currentAccount?.guest) {
+    elements.logoutButton.hidden = view.status !== "waiting";
+    elements.logoutButton.textContent = "离开房间";
+  }
   const restoring = recoveryResumePending;
   if (restoring) {
     recoveryResumePending = false;
@@ -2494,7 +2498,13 @@ installOnlineLifecycle({ client, document, window,
 elements.authLoginTab.addEventListener("click", () => setAuthMode("login"));
 elements.authRegisterTab.addEventListener("click", () => setAuthMode("register"));
 elements.authForm.addEventListener("submit", submitAuth);
-elements.logoutButton.addEventListener("click", () => { void logoutAccount(); });
+elements.logoutButton.addEventListener("click", () => {
+  if (currentAccount?.guest) {
+    if (client.view?.status === "waiting") void returnToOnlineLobby();
+    return;
+  }
+  void logoutAccount();
+});
 for (const [id, join] of [["createRoom", false], ["joinRoom", true]]) elements[id].addEventListener("click", async () => {
   try {
     setError();
