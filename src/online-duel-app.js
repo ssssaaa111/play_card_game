@@ -1,4 +1,5 @@
 import { createCardElement } from "./card-renderer.js";
+import { createLiveBattleVfx } from "./live-battle-vfx.js";
 import { renderHandCards } from "./hand-renderer.js?v=20261125-landscape-hand-1";
 import { renderMonsterZones, renderSupportZones } from "./field-renderer.js?v=20261111-monster-status-1";
 import { buildDuelControlsView } from "./control-renderer.js";
@@ -70,6 +71,7 @@ let responseCountdownInterval = null;
 let turnCountdownInterval = null;
 let connectionCountdownInterval = null;
 let pendingActionCue = null;
+let deferredArrival = null;
 let lastFieldPositions = new Map();
 let cueCleanupTimer = null;
 let actionStageTimer = null;
@@ -150,6 +152,7 @@ const runCommand = createOnlineActionRunner((pending, context) => {
   render(client.view);
 });
 const assetForCard = (card) => monsterAssets[card.id] || "";
+const arrivalVfx = createLiveBattleVfx({ root: elements.effectLayer, assetForCard });
 function escapeHtml(value) {
   return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
@@ -501,6 +504,7 @@ function syncActionReceipt(view) {
   const newestId = events.reduce((max, event) => Math.max(max, Number(event.id) || 0), 0);
   if (observedReceiptRoomCode !== view.roomCode || newestId < lastObservedEventId) {
     observedReceiptRoomCode = view.roomCode;
+    deferredArrival = null;
     lastObservedEventId = newestId;
     clearActionReceipt();
     pendingAttackFocus = null;
@@ -579,6 +583,7 @@ function pulseActionAnchor(anchor, kind) {
 }
 
 function clearActionStage({ clearQueue = true } = {}) {
+  arrivalVfx.reset();
   if (actionStageTimer) window.clearTimeout(actionStageTimer);
   actionStageTimer = null;
   actionStageCurrentKey = null;
@@ -691,8 +696,20 @@ function showActionStage(view, cue, model) {
   elements.actionStage.hidden = false;
   document.body.dataset.onlineActionStage = "true";
   actionStageCurrentKey = `${model.id}:${model.kind}`;
-  actionStageTimer = window.setTimeout(finishActionStage, model.duration);
-  playActionVfx(view, cue);
+  const arrival = playActionVfx(view, cue);
+  if (arrival) {
+    // Allow the artwork to arrive before timing out the clip, without holding up a response.
+    const timer = window.setTimeout(finishActionStage, 4300);
+    actionStageTimer = timer;
+    arrival.then(({ played }) => {
+      if (actionStageTimer !== timer) return;
+      if (played) finishActionStage();
+      else {
+        window.clearTimeout(timer);
+        actionStageTimer = window.setTimeout(finishActionStage, 1050);
+      }
+    });
+  } else actionStageTimer = window.setTimeout(finishActionStage, model.duration);
 }
 
 function playActionStage(view, cue) {
@@ -831,6 +848,7 @@ function hideRecoveryBrief({ focus = false } = {}) {
 }
 
 function rebaseRecoveredView(view) {
+  deferredArrival = null;
   const newestId = (view?.recentEvents || []).reduce((max, event) => Math.max(max, Number(event.id) || 0), 0);
   observedReceiptRoomCode = view?.roomCode || null;
   lastObservedEventId = newestId;
@@ -977,7 +995,10 @@ function playActionVfx(view, cue) {
   } else if (cue.kind === "summon") {
     const anchor = cardAnchor(view, cue.cardId, cue.actor);
     pulseActionAnchor(anchor, "summon");
-    if (cue.label === "王牌降临") animationController.playEpicAction(cue.label, "draw", 1050);
+    if (cue.label === "王牌降临") {
+      const card = onlineDisplayCard(onlineCard(view, cue.cardId));
+      if (card && !card.hidden) return arrivalVfx.playSummon(card, cue.actor);
+    }
   } else if (["spell", "trap", "effect"].includes(cue.kind)) {
     const card = onlineCard(view, cue.cardId);
     pulseActionAnchor(cardAnchor(view, cue.cardId, cue.actor), cue.kind);
@@ -1006,18 +1027,22 @@ function playActionVfx(view, cue) {
 function playPendingActionCue(view) {
   const cue = pendingActionCue;
   pendingActionCue = null;
-  if (!cue || !elements.effectLayer || view.machine?.responseWindow) {
+  if (!elements.effectLayer || view.machine?.responseWindow) {
+    if (cue?.kind === "summon" && cue.label === "王牌降临") deferredArrival = cue;
     captureFieldPositions(view);
     return;
   }
 
-  if (cue.kind === "chain") {
-    playChainResolutionStage(view, cue);
-    captureFieldPositions(view);
-    return;
+  // Chain playback clears the queue, so enqueue a surviving summon only after it starts.
+  if (cue?.kind === "chain") playChainResolutionStage(view, cue);
+  if (deferredArrival) {
+    const arrival = deferredArrival;
+    deferredArrival = null;
+    if (!view.gameOver && cardFieldIndex(view, arrival.cardId, arrival.actor) >= 0) {
+      playActionStage(view, arrival);
+    }
   }
-
-  playActionStage(view, cue);
+  if (cue && cue.kind !== "chain") playActionStage(view, cue);
   captureFieldPositions(view);
 }
 

@@ -672,6 +672,9 @@ body[data-online-chain-playback="true"] { overflow: hidden; }
   color: #f9f4e8;
 }
 .online-action-stage[hidden] { display: none; }
+body:has(.online-effect-layer .live-battle-vfx.summon:not([hidden])) .online-action-stage[data-kind="summon"] {
+  visibility: hidden;
+}
 .online-action-stage[data-kind="attack"] { --online-action-color: 255, 93, 74; }
 .online-action-stage[data-kind="spell"] { --online-action-color: 80, 210, 220; }
 .online-action-stage[data-kind="trap"] { --online-action-color: 197, 143, 255; }

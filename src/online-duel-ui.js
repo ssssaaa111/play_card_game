@@ -560,11 +560,15 @@ export function onlineSpectatorActionSummary(view) {
   };
 }
 
+function isOnlineAce(card) {
+  return card?.archetype === "三曜神格" || card?.archetype === "神格" || Number(card?.stars || 0) >= 7;
+}
+
 export function onlineEventSound(view, event) {
   if (!event) return "";
   if (event.type === "MONSTER_SUMMONED") {
     const card = onlineCard(view, event.cardId);
-    return Number(card?.stars || 0) >= 7 ? "ace" : "summon";
+    return isOnlineAce(card) ? "ace" : "summon";
   }
   if (event.type === "CARD_ACTIVATED") {
     const card = onlineCard(view, event.cardId);
@@ -737,7 +741,9 @@ export function onlineActionCue(view, events = []) {
     };
   }
 
-  const summon = latest("MONSTER_SUMMONED");
+  const summons = fresh.filter(event => event.type === "MONSTER_SUMMONED");
+  // Keep the original tribute summon in focus when it brings the other gods along.
+  const summon = summons.findLast(event => event.summonType !== "trioConvergence") || summons.at(-1);
   if (summon) {
     const card = onlineCard(view, summon.cardId);
     return {
@@ -745,7 +751,7 @@ export function onlineActionCue(view, events = []) {
       kind: "summon",
       actor: ownerFor(summon.playerId),
       cardId: summon.cardId,
-      label: Number(card?.stars || 0) >= 7 ? "王牌降临" : "怪兽召唤"
+      label: isOnlineAce(card) ? "王牌降临" : "怪兽召唤"
     };
   }
 

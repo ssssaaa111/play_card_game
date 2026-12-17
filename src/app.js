@@ -6322,7 +6322,11 @@ function performScriptedSummon(entry) {
       playSound("summon");
       animateAvatar(summon.owner, "cast");
       playEpicAction("神威再临", "draw", 1300);
-      playVoice(summon.owner, "summon", `${card.name}，再临！`);
+      if (card.archetype === "三曜神格" || card.archetype === "神格") {
+        showAce(card, summon.owner, `${card.name}，再临！`);
+      } else {
+        playVoice(summon.owner, "summon", `${card.name}，再临！`);
+      }
       addLog(`神殿的意志重新凝聚——${card.name} 降临！`, cardLogMeta(card, { actor: summon.owner, type: "summon" }));
     }
   } catch (error) {

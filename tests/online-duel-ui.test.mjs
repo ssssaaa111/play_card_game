@@ -813,6 +813,21 @@ test("completed chains produce a readable receipt and timeline entry", () => {
   assert.equal(timeline[0].text, "CL2 生效 · CL1 被无效");
 });
 
+test("six-star gods use the ace entrance and convergence keeps the tribute monster in focus", () => {
+  const view = snapshot();
+  view.players.p2.monsterZone[0] = { ...monster("moon"), stars: 6, archetype: "三曜神格" };
+  view.players.p2.monsterZone[1] = { ...monster("star"), stars: 6, archetype: "三曜神格" };
+  const events = ["moon", "star"].map((cardId, i) => ({
+    id: 41 + i, playerId: "p2", type: "MONSTER_SUMMONED", cardId,
+    summonType: i ? "trioConvergence" : "normal"
+  }));
+  assert.equal(onlineActionCue(view, events).cardId, "moon");
+  for (const event of events) {
+    assert.equal(onlineActionCue(view, [event]).label, "王牌降临");
+    assert.equal(onlineEventSound(view, event), "ace");
+  }
+});
+
 test("online action cues prioritize a completed summon over its supporting activation", () => {
   const view = snapshot();
   view.players.p1.monsterZone[0] = { ...monster("ace:1"), name: "终局星神", stars: 8 };

@@ -2422,6 +2422,9 @@ async function exerciseTributeChoices(firstPage, secondPage, spectatorPage, opti
   await Promise.all([
     waitForPage(cdp, firstPage, textMatchExpression('#playerField .slot[data-index="1"]', '坠星巨卫'), 'boss occupies a released tribute slot', options.timeoutMs),
     waitForPage(cdp, secondPage, textMatchExpression('#aiField', '坠星巨卫'), 'rival sees tribute summon', options.timeoutMs),
+    ...[firstPage, secondPage].map(page => waitForPage(cdp, page,
+      `document.querySelector('.live-battle-vfx[data-clip="divine-arrival"][data-card-id="starfall-colossus"]:not([hidden]) canvas')?.getBoundingClientRect().width > 0`,
+      'both players see the ace arrival', options.timeoutMs)),
     waitForPage(cdp, spectatorPage, textMatchExpression('#watchPlayers', '坠星巨卫'), 'spectator sees tribute summon', options.timeoutMs)
   ]);
   assert.equal(await evaluate(cdp, firstPage, `document.querySelectorAll('#hand .card[data-card-id="starfall-colossus"]').length`), 0);

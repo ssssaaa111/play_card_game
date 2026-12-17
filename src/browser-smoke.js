@@ -2916,6 +2916,9 @@ async function runDivineSummonSmoke(ctx) {
     throw new Error("divine-summon: MONSTER_SUMMONED event missing");
   }
   const resultLink = logCardLink(ctx.els, "celestial-origin-dragon");
+  await waitForSmoke(() => ctx.els.effectLayer.querySelector(
+    '.live-battle-vfx[data-clip="divine-arrival"][data-card-id="celestial-origin-dragon"]:not([hidden]) canvas'
+  ), "divine-summon: visible arrival canvas");
   if (!resultLink) throw new Error("divine-summon: public log should expose divine monster detail link");
   clickSmokeElement(resultLink, "divine-summon: open divine monster detail from log");
   await assertCardDetailModal(ctx, divineCard, "divine-summon");
@@ -2961,6 +2964,9 @@ async function runTrioTributeSummonSmoke(ctx) {
     throw new Error("trio-tribute-summon: exactly three CARD_TRIBUTED events should be emitted");
   }
   await waitForSmoke(() => logCardLink(ctx.els, "trio-sun-judicator"), "trio-tribute-summon: public summon log link");
+  await waitForSmoke(() => ctx.els.effectLayer.querySelector(
+    '.live-battle-vfx[data-clip="divine-arrival"][data-card-id="trio-sun-judicator"]:not([hidden]) canvas'
+  ), "trio-tribute-summon: visible arrival canvas");
   const timelineToggle = document.querySelector("#timelineDrawerToggle");
   const timelineDrawer = document.querySelector("#timelineDrawer");
   clickSmokeElement(timelineToggle, "trio-tribute-summon: open timeline drawer");

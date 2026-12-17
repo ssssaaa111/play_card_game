@@ -111,6 +111,19 @@ test("live playback uses exact card art, resolves, and removes its layer", async
   assert.equal(h.rafs.size + h.timers.size, 0);
 });
 
+test("a slow divine portrait still plays the complete arrival after 700ms", async () => {
+  const h = harness({ deferredImage: true });
+  const done = h.vfx.playSummon(attacker, "player");
+  await h.advance(1100);
+  h.images[0].onload();
+  await h.flush();
+  assert.equal(h.root.children[0].dataset.clip, "divine-arrival");
+  await h.advance(1800);
+  assert.equal(h.root.children.length, 1);
+  await h.advance(150);
+  assert.equal((await done).played, true);
+});
+
 test("pause retains the current animation and resume finishes remaining time", async () => {
   const h = harness();
   const done = h.vfx.playSummon(attacker, "player");
