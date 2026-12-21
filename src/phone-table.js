@@ -34,11 +34,62 @@ if (window === top && phone.matches) {
 }
 
 function installTableRotation(frame) {
+  // Some WebViews pan in screen coordinates even though touch coordinates
+  // are already in table space. Only intercept swipes in the rotated hand.
+  const hand = document.querySelector("#hand");
+  let swipe;
+  hand.addEventListener("touchstart", event => {
+    swipe = frame.style.transform && event.touches.length === 1 &&
+      !event.target.closest(".hand-reorder-grip")
+      ? { y: event.touches[0].clientY, top: hand.scrollTop }
+      : null;
+  }, { passive: true });
+  hand.addEventListener("touchmove", event => {
+    if (!swipe || event.touches.length !== 1) return;
+    const dy = swipe.y - event.touches[0].clientY;
+    if (Math.abs(dy) < 6 && !swipe.moved) return;
+    swipe.moved = true;
+    if (event.cancelable) event.preventDefault();
+    hand.scrollTop = swipe.top + dy;
+  }, { passive: false });
   const menu = document.querySelector("#utilityMenu, .online-tools-menu");
   const button = document.createElement("button");
   button.type = "button";
   button.className = "btn";
   menu.querySelector("#guideBtn, #soundBtn").before(button);
+  const host = parent.document;
+  const full = button.cloneNode();
+  const request = host.documentElement.requestFullscreen || host.documentElement.webkitRequestFullscreen;
+  const exit = host.exitFullscreen || host.webkitExitFullscreen;
+  const active = () => host.fullscreenElement || host.webkitFullscreenElement;
+  async function fullscreen(enter) {
+    try {
+      if (enter) await request.call(host.documentElement, { navigationUI: "hide" });
+      else await exit.call(host);
+    } catch {
+      // Embedded browsers may deny fullscreen. Keep the rotated table playable.
+      full.textContent = "全屏受限";
+    }
+  }
+  if (request && exit) {
+    button.after(full);
+    const update = () => {
+      full.textContent = active() ? "退出全屏" : "进入全屏";
+      fit();
+    };
+    full.onclick = () => fullscreen(!active());
+    host.addEventListener("fullscreenchange", update);
+    host.addEventListener("webkitfullscreenchange", update);
+    full.textContent = "进入全屏";
+    // Request during the initiating gesture, before the asynchronous room update.
+    document.addEventListener("click", event => {
+      const start = event.target.closest("#modalRestart, #startBtn, #readyButton");
+      if (!start || active() || !landscape) return;
+      if (start.id === "readyButton" ? start.textContent === "准备" : document.body.dataset.duelPhase === "setup") {
+        fullscreen(true);
+      }
+    }, true);
+  }
   let landscape = true;
   try { landscape = localStorage.getItem("tableOrientation") !== "portrait"; } catch {}
   function fit() {
