@@ -6684,3 +6684,18 @@ body:has(.phase-stage.is-active) .toast.show {
     -webkit-line-clamp: unset;
   }
 }
+
+/* Short landscape switches the portrait action grid to a single flex row. */
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 1040px) {
+  body:not([data-online-status]) .topbar .actions .btn {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    white-space: nowrap;
+    padding-inline: 4px;
+    font-size: clamp(10px, 1.65vw, 13px);
+  }
+  body:not([data-online-status]) .topbar .actions {
+    flex-wrap: nowrap;
+  }
+}

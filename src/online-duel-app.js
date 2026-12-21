@@ -296,6 +296,7 @@ function syncRoomUrl(roomCode) {
   if (url.searchParams.get("room") === roomCode) return;
   url.searchParams.set("room", roomCode);
   window.history.replaceState(null, "", url);
+  if (window.frameElement?.id === "phoneTable") window.parent.history.replaceState(null, "", url);
 }
 function storedSession() {
   const key = roomStorageKey();
@@ -423,6 +424,7 @@ async function logoutAccount() {
   const url = new URL(window.location.href);
   url.searchParams.delete("room");
   window.history.replaceState(null, "", url);
+  if (window.frameElement?.id === "phoneTable") window.parent.history.replaceState(null, "", url);
   intentionalDisconnect = false;
   authPending = false;
   elements.logoutButton.disabled = false;
@@ -2194,7 +2196,8 @@ async function returnToOnlineLobby() {
   client.disconnect();
   const url = new URL(window.location.href);
   url.searchParams.delete("room");
-  window.location.assign(url.toString());
+  const host = window.frameElement?.id === "phoneTable" ? window.parent : window;
+  host.location.assign(url.toString());
 }
 
 function openForfeitDialog() {
