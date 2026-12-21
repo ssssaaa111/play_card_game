@@ -1,77 +1,165 @@
 @media (orientation: landscape) and (max-height: 540px) and (max-width: 1040px) and (pointer: coarse) {
-  #app #hand.solo-hand {
-    gap: 2px;
-    padding: 2px;
-    scroll-padding: 2px;
-    flex-direction: column;
-    overflow: hidden auto;
-    touch-action: pan-y;
+  body:not([data-online-status="waiting"]) #app {
+    --dock: clamp(64px, 19dvh, 88px);
+    --rail: 112px;
+    grid-template-columns: minmax(0,1fr) var(--rail);
+    grid-template-rows: auto minmax(0,1fr) var(--dock);
+    gap: 4px;
+    padding-block: 3px;
   }
-  #app #hand.solo-hand .card {
-    touch-action: pan-y;
-    position: relative;
-    display: grid;
-    grid-template-columns: 36px minmax(0, 1fr) 34px 27px;
-    grid-template-rows: 18px 16px;
-    gap: 1px 3px;
-    align-items: center;
-    flex: 0 0 45px;
-    width: 100%;
-    min-width: 0;
-    min-height: 45px;
-    height: 45px;
-    padding: 3px;
-    transform: none;
-    scroll-snap-align: start;
+  body[data-duel-selection]:not([data-duel-selection="none"]) #app,
+  body[data-workspace-drawer]:not([data-workspace-drawer="none"]) #app {
+    --rail: var(--short-workspace-width);
   }
-  #app #hand.solo-hand .card :is(.card-text,.stats,.action-reason,.card-badges,.monster-element-chip,.card-status) { display:none; }
-  #app #hand.solo-hand .card .art {
-    display: block;
-    grid-area: 1 / 1 / 3 / 2;
-    margin: 0;
-    height: 35px;
-    min-height: 0;
-    width: 36px;
+  #app .topbar { min-height:44px; height:44px; padding-block:2px; }
+  #app .workspace-tabs {
+    width:calc(var(--rail) - 6px);
+    top:54px;
+    grid-template-columns:1fr;
   }
-  #app #hand.solo-hand .card .card-head {
-    grid-area: 1 / 2;
-    display: block;
-    padding: 0;
-    min-height: 0;
-    height: auto;
+  body:not([data-duel-selection="none"]) #app .workspace-tabs { display:none; }
+  #app .workspace-drawer { top:54px; bottom:calc(var(--dock) + 8px); }
+  #app .duel-table .field {
+    --field-top-inset:38px;
+    --support-track-size:clamp(18px,6dvh,28px);
+    grid-template-rows: 1fr var(--support-track-size) 14px var(--support-track-size) 1fr;
   }
-  #app #hand.solo-hand .card .card-name {
+  #app .duel-table .center-line { height:14px; }
+  #app .duel-table .zone-row { min-height:0; }
+  body #app .hand-panel, body[data-online-status] #app #handPanel.hand-panel {
+    grid-area:3 / 1 / 4 / -1;
+    grid-template: minmax(0,1fr) / minmax(0,1fr);
+    min-height:0;
+    height:100%;
+    padding:2px;
+    gap:0;
+    overflow:visible;
+  }
+  #app .hand-panel .hand-title { display:none; }
+  #app .hand-panel .hand-stack { display:contents; }
+  #app #handToolbar:not([hidden]) {
+    position:fixed;
+    top:146px;
+    right:9px;
+    width:102px;
+    display:flex;
+    flex-direction:column;
+    gap:3px;
+    padding:0;
+  }
+  #app #handToolbar :is(#handOrderStatus,#handTouchGuide) { display:none; }
+  #app #handToolbar button { width:100%; min-height:30px; }
+  body:not([data-duel-selection="none"]) #app #handToolbar { visibility:hidden; }
+  #app .hand-panel #hand, body[data-online-status] #app #handPanel #hand {
+    grid-area:1 / 1;
+    display:flex;
+    gap:4px;
+    padding:1px;
+    flex-flow:row nowrap;
+    overflow:auto hidden;
+    scrollbar-width:none;
+    touch-action:pan-x;
+    height:100%;
+    min-height:0;
+    scroll-snap-type:none;
+  }
+  #app #hand .card {
+    touch-action:pan-x;
+    position:relative;
+    display:grid;
+    grid-template: 1fr 1fr / minmax(0,1fr) 30px;
+    gap:1px;
+    align-items:center;
+    flex:0 0 clamp(106px,calc(20vw - 7px),164px);
+    width:auto;
+    min-width:0;
+    min-height:0;
+    height:100%;
+    padding:2px;
+    transform:none;
+    isolation:isolate;
+  }
+  #app #hand .card :is(.card-text,.stats,.action-reason,.card-badges,.monster-element-chip,.card-status) { display:none; }
+  #app #hand .card .art {
+    display:block;
+    position:absolute;
+    inset:0;
+    margin:0;
+    height:100%;
+    width:100%;
+    min-height:0;
+    opacity:.8;
+    pointer-events:none;
+  }
+  #app #hand .card .monster-projection { left:50%; width:100%; height:100%; bottom:0; }
+  #app #hand .card .card-head {
+    grid-area:1 / 1;
+    display:block;
+    position:relative;
+    padding:0;
+    min-height:0;
+    height:auto;
+    z-index:2;
+  }
+  #app #hand .card .card-name {
     display:block;
     font-size:12px;
-    line-height:17px;
+    line-height:19px;
     white-space:nowrap;
     text-overflow:ellipsis;
     overflow:hidden;
+    background:#060d18bf;
+    border-radius:3px;
+    padding-inline:2px;
   }
-  #app #hand.solo-hand .card :is(.action-tag,.card-detail-entry,.hand-reorder-grip) {
-    position:static;
+  #app #hand .card :is(.action-tag,.card-detail-entry,.hand-reorder-grip) {
+    position:relative;
+    inset:auto;
     transform:none;
     margin:0;
     padding:0;
     min-width:0;
     min-height:0;
     width:100%;
-    height:34px;
+    height:100%;
     font-size:11px;
+    z-index:2;
   }
-  #app #hand.solo-hand .card .action-tag {
-    grid-area: 2 / 2;
-    height:16px;
+  #app #hand .card .action-tag {
+    grid-area:2 / 1;
+    height:17px;
     font-size:10px;
     white-space:nowrap;
     overflow:hidden;
     text-overflow:ellipsis;
     display:block;
-    line-height:14px;
+    line-height:15px;
     text-align:center;
   }
-  #app #hand.solo-hand .card .card-detail-entry { grid-area:1 / 3 / 3 / 4; }
-  #app #hand.solo-hand .card .hand-reorder-grip { grid-area:1 / 4 / 3 / 5; }
+  #app #hand .card .card-detail-entry { grid-area:2 / 2; }
+  #app #hand .card .hand-reorder-grip { grid-area:1 / 2; }
+  body[data-online-status] #app #handPanel .hand-title {
+    display:flex;
+    position:fixed;
+    inset:64px 9px auto auto;
+    width:102px;
+  }
+  body[data-online-status] #app #handReadyJump { width:100%; min-height:36px; }
+  body[data-online-status] #app #handToolbar { top:106px; }
+  body[data-online-status]:not([data-duel-selection="none"]) #app #handPanel .hand-title { visibility:hidden; }
+  body[data-online-status] #app #handPanel:has(#fieldActionBar:not([hidden])) { padding:2px; }
+  body[data-online-status] #app #handCommand > #choiceActions:not(.online-effect-choice,.online-attack-choice),
+  #app #handCommand > #choiceActions.material-choice:has(#compactChoiceText:not([hidden])) {
+    inset:64px 8px auto auto;
+    width:calc(var(--short-workspace-width) - 16px);
+    transform:none;
+  }
+  body[data-online-status] #app #handCommand > #choiceActions.online-attack-choice {
+    position:fixed;
+    inset:60px 8px calc(var(--dock) + 8px) auto;
+    width:calc(var(--short-workspace-width) - 16px);
+    overflow-y:auto;
+  }
   #app .duel-table .zone-row .monster .stats {
     display:flex;
     gap:1px;
@@ -101,9 +189,30 @@
   #guideModal .guide-grid { overflow:auto; min-height:0; }
   #guideModal .guide > :is(h2,p,button) { flex:none; margin:2px 0; }
   #guideModal .guide > p { font-size:12px; }
-  #app .solo-hand { scrollbar-width:thin; }
-  #app .hand-stack:has(.solo-hand) { gap:2px; }
-  #app .hand-stack:has(.solo-hand) .hand-toolbar { min-height:26px; padding:0; }
-  #app #handTouchGuide { font-size:0; }
-  #app #handTouchGuide::before { content:"手牌 · 上下滑动"; font-size:10px; }
+}
+
+@media (orientation: landscape) and (max-height: 370px) and (max-width: 1040px) and (pointer: coarse) {
+  #app .duel-table .zone-row .field-monster-card {
+    --field-stats-height:12px;
+    padding:1px;
+    gap:0;
+    grid-template-rows:12px minmax(0,1fr) 10px 12px;
+  }
+  #app .duel-table .zone-row .field-monster-card > .stats {
+    position:absolute;
+    inset:auto 1px 0;
+    width:auto;
+    height:12px;
+    min-height:0;
+    z-index:3;
+    background:#07121d;
+  }
+  #app .duel-table .zone-row .field-monster-card .stat {
+    min-height:0;
+    height:12px;
+  }
+  #app .duel-table .zone-row .field-monster-card .card-state-rail {
+    height:10px;
+    min-height:0;
+  }
 }

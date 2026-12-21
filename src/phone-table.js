@@ -39,18 +39,19 @@ function installTableRotation(frame) {
   const hand = document.querySelector("#hand");
   let swipe;
   hand.addEventListener("touchstart", event => {
-    swipe = frame.style.transform && event.touches.length === 1 &&
+    swipe = frame.style.transform && hand.scrollWidth > hand.clientWidth &&
+      event.touches.length === 1 &&
       !event.target.closest(".hand-reorder-grip")
-      ? { y: event.touches[0].clientY, top: hand.scrollTop }
+      ? { x: event.touches[0].clientX, left: hand.scrollLeft }
       : null;
   }, { passive: true });
   hand.addEventListener("touchmove", event => {
     if (!swipe || event.touches.length !== 1) return;
-    const dy = swipe.y - event.touches[0].clientY;
-    if (Math.abs(dy) < 6 && !swipe.moved) return;
+    const dx = swipe.x - event.touches[0].clientX;
+    if (Math.abs(dx) < 6 && !swipe.moved) return;
     swipe.moved = true;
     if (event.cancelable) event.preventDefault();
-    hand.scrollTop = swipe.top + dy;
+    hand.scrollLeft = swipe.left + dx;
   }, { passive: false });
   const menu = document.querySelector("#utilityMenu, .online-tools-menu");
   const button = document.createElement("button");
