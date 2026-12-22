@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="ai-action.css?v=20261210-playback-fit-1" />
   <link rel="stylesheet" href="ui-polish.css?v=20261210-workspace-fit-1" />
   <link rel="stylesheet" href="duel-focus.css?v=20261209-short-attack-1" />
-  <link rel="stylesheet" href="phone-table.css?v=3">
+  <link rel="stylesheet" href="phone-table.css?v=4">
 </head>
 <body>
   <div id="app">
@@ -280,11 +280,13 @@
           <strong>手牌</strong>
           <span id="handGuide">选择卡牌 · 再选择落点或目标</span>
         </div>
-        <div class="hand-readiness" id="handReadiness" aria-live="polite">
+        <button type="button" class="btn hand-page" id="handPageBack" aria-label="上一组手牌" aria-controls="hand" hidden>‹</button>
+        <button type="button" class="hand-readiness" id="handReadiness" aria-live="polite" aria-controls="hand" title="定位下一张可操作手牌" disabled>
           <span class="hand-readiness-dot" aria-hidden="true"></span>
           <strong id="handReadyCount">0</strong>
           <small id="handReadyLabel">可操作</small>
-        </div>
+        </button>
+        <button type="button" class="btn hand-page" id="handPageNext" aria-label="下一组手牌" aria-controls="hand" hidden>›</button>
       </div>
       <div class="hand-stack">
         <div class="hand-toolbar" id="handToolbar" hidden>
@@ -652,7 +654,7 @@
   <div id="attackResponseNotice" role="status" hidden></div>
 
   <template id="gameModules">
-    <script type="module" src="src/duel-table.js?v=20261210-workspace-fit-1"></script>
+    <script type="module" src="src/duel-table.js?v=phone-4"></script>
     <script type="module" src="src/app.js?v=phone-1"></script>
   </template>
   <script type="module" src="/src/phone-table.js?v=3"></script>
