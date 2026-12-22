@@ -40,7 +40,7 @@ function installArenaMenu() {
   if (!guide || !document.querySelector("#handSortType")) return;
   const compact = matchMedia("(orientation:landscape) and (pointer:coarse) and (max-height:540px) and (min-width:480px) and (max-width:1040px)");
   // Move the real controls so their state and listeners survive rotation.
-  const controls = [...document.querySelectorAll('.actions a[href="/online.html"],#handSortType,#handResetOrder,.duel-hud .piles')].map(node => {
+  const controls = [...document.querySelectorAll('.actions a[href="/online.html"],#handSortType,#handResetOrder,#aiHistoryToggle,.duel-hud .piles')].map(node => {
     const anchor = document.createComment("arena control");
     node.before(anchor);
     return { node, anchor };

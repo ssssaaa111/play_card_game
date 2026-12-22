@@ -3,6 +3,26 @@ import assert from "node:assert/strict";
 
 import { buildDuelControlsView } from "../src/control-renderer.js";
 
+test("opponent turn replaces the turn controls even if previous actions are still available", () => {
+  const view = buildDuelControlsView({
+    started: true, opponentTurn: true, canUseTurnControls: true, actions: { attack: true }
+  });
+  assert.equal(view.endTurn.disabled, true);
+  assert.equal(view.skipAttack.disabled, true);
+  assert.equal(view.mobileCommands.mode, "waiting");
+  assert.equal(view.mobileCommands.wait, "对方回合");
+});
+
+test("phone commands switch from turn to selection and back after cancellation", () => {
+  const turn = { started: true, canAct: true, canUseTurnControls: true };
+  assert.equal(buildDuelControlsView(turn).mobileCommands.mode, "turn");
+  const monster = { ...turn, selectedPlayerMonster: true };
+  assert.equal(buildDuelControlsView(monster).mobileCommands.title, "怪兽操作");
+  assert.equal(buildDuelControlsView({ ...monster, attackConfirmation: true }).mobileCommands.title, "选择目标");
+  assert.equal(buildDuelControlsView({ ...turn, selectedHandReady: true }).mobileCommands.mode, "selection");
+  assert.equal(buildDuelControlsView({ ...turn, selectedHandReady: false }).mobileCommands.mode, "turn");
+});
+
 test("setup modal keeps the header start action blocked and reflects media settings", () => {
   const view = buildDuelControlsView({
     setupModalOpen: true,

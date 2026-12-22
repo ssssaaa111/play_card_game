@@ -1,10 +1,11 @@
+#mobileCommands { display:none; }
 /* Solo touch table. Keep zone coordinates fixed across target changes. */
 @media (orientation:landscape) and (pointer:coarse) and (max-height:540px) and (min-width:480px) and (max-width:1040px) {
   body[data-duel-phase]:not([data-duel-phase="setup"]) #app {
-    --rail:clamp(154px,23vw,200px);
+    --rail:clamp(162px,25vw,220px);
     --short-workspace-width:var(--rail);
     --dock:clamp(70px,22dvh,110px);
-    --controls:calc(var(--rail) - 14px);
+    --controls:calc(var(--rail) - 24px);
     grid-template-rows:0 minmax(0,1fr) var(--dock);
     gap:2px 6px;
     background:radial-gradient(ellipse at 38% 45%,#18283d,#060d18 75%);
@@ -77,15 +78,15 @@
     & .duel-table #duelField .zone-row .slot.attack-target:not(.attack-target-chosen)::after { content:none; }
     & .duel-table #duelField .zone-row .slot.attack-target-chosen::after { content:"✓"; font-size:16px; }
     & .header-utility, & .actions, & .workspace-tabs, & #handToolbar:not([hidden]), & .hand-panel .hand-title {
-      position:fixed; right:8px; left:auto; width:var(--controls); padding:0; gap:5px;
+      position:fixed; right:14px; left:auto; width:var(--controls); padding:0; gap:5px;
       grid-template-columns:1fr 1fr; z-index:6;
     }
-    & .header-utility { top:6px; width:40px; z-index:30; }
+    & .header-utility { top:9px; width:40px; z-index:30; }
     & .utility-toggle { width:40px; min-width:0; padding:0; height:39px; }
     & .utility-toggle span:last-child, & .workspace-tab-icon { display:none; }
     & .utility-menu:not([hidden]) { position:fixed; inset:48px 8px auto auto; max-height:calc(100dvh - 56px); overflow:auto; }
     & .utility-menu a { display:grid; align-items:center; text-align:center; text-decoration:none; }
-    & .workspace-tabs { top:6px; right:53px; width:calc(var(--controls) - 45px); grid-template-columns:1fr 1fr; }
+    & .workspace-tabs { top:auto; bottom:calc(var(--dock) + 14px); width:var(--controls); grid-template-columns:1fr 1fr; }
     & .workspace-tabs button { min-width:0; height:39px; padding:0; font-size:12px; display:flex; gap:2px; justify-content:center; }
     & .workspace-tab-badge { font-size:10px; min-width:0; padding:0; background:none; }
     & #utilityMenu .hand-order-shortcut { font-size:13px; }
@@ -108,29 +109,70 @@
       & #handReadiness { display:flex; align-items:center; justify-content:center; flex:1 1 auto; min-width:0; padding:0; }
       & .hand-stack::after, & .hand-stack::before { content:none; }
     }
-    & .actions { top:calc((100dvh - var(--dock)) * .36); display:flex; flex-direction:column-reverse; }
+    & #mobileCommands {
+      position:fixed; inset:5px 5px calc(var(--dock) + 5px) auto;
+      width:calc(var(--controls) + 18px); display:flex; flex-direction:column;
+      border:1px solid #385b67; border-radius:14px; overflow:hidden;
+      background:linear-gradient(165deg,#152e3c,#0b1727 65%); color:#a7eee2;
+      box-shadow:inset 0 0 22px #02091666;
+    }
+    & #mobileCommandTitle {
+      display:flex; align-items:center; gap:7px; min-height:46px; font-size:14px;
+      padding-left:10px; border-bottom:1px solid #88c1cf30; background:#21455366;
+    }
+    & #mobileCommandTitle::before {
+      content:""; width:4px; height:15px; border-radius:4px; background:currentColor;
+    }
+    & #mobileCommandWait { display:none; }
+    & #mobileCommands[data-mode="waiting"] { color:#acbdd3; border-color:#324254; }
+    & #mobileCommands[data-mode="waiting"] #mobileCommandWait {
+      display:grid; place-content:center; flex:1; padding-bottom:48px; font-size:16px; letter-spacing:2px;
+    }
+    & #mobileCommands[data-mode="waiting"] #mobileCommandWait::before {
+      content:"◇"; text-align:center; font-size:26px; color:#8098b7; margin-bottom:6px;
+    }
+    & .actions { top:calc(105px + max(0px,(100dvh - var(--dock) - 245px) / 2)); display:flex; flex-direction:column-reverse; }
     & .actions .btn { width:100%; min-width:0; padding:0; }
-    & #endTurnBtn {
-      height:clamp(44px,13dvh,62px); font-size:16px; letter-spacing:2px;
-      background:linear-gradient(#ffe8af,#e3ae58); color:#281804; font-weight:800; border-radius:24px 8px;
+    & #endTurnBtn:enabled {
+      height:clamp(40px,12dvh,54px); font-size:16px; letter-spacing:2px;
+      background:linear-gradient(#ffe8af,#e3ae58); color:#281804; font-weight:800; border-radius:10px;
       border:1px solid #f8cc87; box-shadow:0 3px 0 #805730,0 0 24px #fab45428;
     }
     & #skipAttackBtn { background:none; box-shadow:none; border:none; color:#b4c6d1; font-size:12px; }
     & #skipAttackBtn:disabled { display:none; }
-    & .hand-panel .hand-title { top:auto; bottom:calc(var(--dock) + 9px); }
+    & .hand-panel .hand-title {
+      top:calc(54px + max(0px,(100dvh - var(--dock) - 245px) / 2)); bottom:auto;
+    }
     & .hand-panel .hand-title #handReadiness { border:0; background:none; gap:2px; }
     & #handReadiness::after, & .hand-readiness-dot { display:none; }
-    & #handToolbar:not([hidden]) { top:49px; }
-    & #handToolbar button { min-height:30px; }
-    &:has(#fieldActionBar:not([hidden]),#choiceActions:not([hidden])) .actions {
-      top:6px; right:54px; width:calc(var(--controls) - 46px); flex-direction:row;
+    & #handToolbar, & #endTurnBtn:disabled,
+    &:has(#mobileCommands:not([data-mode="turn"])) :is(.actions,.hand-panel .hand-title),
+    &:has(#mobileCommands[data-mode="waiting"]) #handCommand > #fieldActionBar { display:none; }
+    & #handCommand > #fieldActionBar {
+      grid-template-rows:auto repeat(2,minmax(44px,auto)); gap:8px;
     }
-    &:has(#fieldActionBar:not([hidden]),#choiceActions:not([hidden])) .actions #endTurnBtn {
-      height:38px; font-size:12px; letter-spacing:0; border-radius:9px;
+    & #fieldActionBar .field-action-context {
+      grid-column:1/-1; display:block; min-height:0; text-align:center; padding:5px 0;
     }
-    &:has(#fieldActionBar:not([hidden]),#choiceActions:not([hidden])) #skipAttackBtn { display:none; }
+    & #fieldActionBar .field-action-context :is(small,#fieldActionStatus) { display:none; }
+    & #handCommand > #fieldActionBar .field-action-btn {
+      font-size:13px; min-height:44px; padding:0 2px; gap:3px; white-space:nowrap;
+    }
+    & #fieldActionBar[data-attack-confirmation="true"] .field-action-context { display:none; }
+    & #fieldActionBar[data-attack-confirmation="true"] :is(#fieldAttackBtn,#fieldCancelBtn),
+    & #choiceActions[data-placement-kind]:not([data-placement-kind=""]) :is(#choiceConfirmBtn,#choiceCancelBtn) {
+      grid-column:1/-1; grid-row:auto; width:100%;
+    }
+    & #handCommand #choiceActions :is(#choiceConfirmBtn,#choiceCancelBtn) { min-height:42px; }
+    & #handCommand > #choiceActions[data-placement-kind]:not([data-placement-kind=""]) {
+      height:auto; min-height:0; grid-template-rows:auto 42px 42px; gap:7px;
+      padding:8px 0 0; background:none; border:none; box-shadow:none;
+    }
+    & #choiceActions[data-placement-kind]:not([data-placement-kind=""]) #choiceText {
+      max-height:none; line-height:16px; font-size:12px;
+    }
     & #handCommand > :is(#choiceActions,#fieldActionBar):not(.fusion-choice,.split-choice,.material-choice) {
-      top:56px; max-height:calc(100dvh - var(--dock) - 68px); overflow-y:auto;
+      top:62px; right:14px; max-height:calc(100dvh - var(--dock) - 76px); overflow-y:auto;
       width:var(--controls);
     }
     & .hand-panel { background:transparent; border:0; box-shadow:none; }
@@ -156,11 +198,11 @@
     & #hand .card.selected .action-tag { display:block; position:absolute; inset:0 0 auto; width:100%; pointer-events:none; }
   }
   body[data-duel-phase]:not([data-duel-phase="setup"]) {
-    --arena-rail:clamp(154px,23vw,200px);
+    --arena-rail:clamp(162px,25vw,220px);
     & #phaseStage { left:calc((100vw - var(--arena-rail)) / 2); width:min(290px,100vw - var(--arena-rail) - 24px); }
     & #toast {
-      inset:auto 8px calc(clamp(70px,22dvh,110px) + 8px) auto;
-      translate:none; transform:none; width:calc(var(--arena-rail) - 14px);
+      inset:auto calc(var(--arena-rail) + 8px) calc(clamp(70px,22dvh,110px) + 8px) auto;
+      translate:50% 0; transform:translateX(-50%); width:calc(var(--arena-rail) - 14px);
       font-size:11px; line-height:15px; padding:5px; pointer-events:none;
     }
   }

@@ -3,6 +3,7 @@ function pending(value) {
 }
 
 export function buildDuelControlsView({
+  opponentTurn = false,
   started = false,
   gameOver = false,
   paused = false,
@@ -48,7 +49,7 @@ export function buildDuelControlsView({
   const hasFusion = pending(pendingFusion);
   const hasTribute = pending(pendingTribute);
   const hasPendingSelection = hasTarget || hasFusion || hasTribute;
-  const turnControlsDisabled = !canUseTurnControls || hasPendingSelection;
+  const turnControlsDisabled = !canUseTurnControls || hasPendingSelection || opponentTurn;
   const currentConfirmLabel = hasTarget
     ? targetSelectionStatus?.confirmLabel || "确认发动"
     : confirmLabel;
@@ -95,8 +96,21 @@ export function buildDuelControlsView({
   }
 
   const volumePercent = Math.round(Number(musicVolume) * 100);
+  const commandActive = showChoiceActions || selectedPlayerMonster;
+  const commandMode = commandActive && !opponentTurn && canAct ? "selection"
+    : turnControlsDisabled ? "waiting" : "turn";
+  const commandTitle = commandMode !== "selection" ? "操作区"
+    : attackConfirmation && attackTargetChosen ? "攻击预览"
+    : hasTarget || attackConfirmation ? "选择目标"
+    : hasFusion || hasTribute ? "选择素材"
+    : selectedPlayerMonster ? "怪兽操作" : "手牌操作";
 
   return {
+    mobileCommands: {
+      mode: commandMode,
+      title: commandTitle,
+      wait: gameOver ? "对局结束" : paused ? "已暂停" : opponentTurn ? "对方回合" : "处理中…"
+    },
     start: {
       disabled: setupModalOpen || (started && !gameOver),
       title: setupModalOpen ? "请点击准备面板里的开始决斗" : "开始决斗"
@@ -205,6 +219,13 @@ export function renderDuelControls(elements, view) {
   elements.endTurnBtn.disabled = view.endTurn.disabled;
   elements.endTurnBtn.textContent = view.endTurn.text;
   elements.endTurnBtn.title = view.endTurn.title;
+  if (elements.mobileCommands) {
+    elements.mobileCommands.dataset.mode = view.mobileCommands.mode;
+    if (elements.mobileCommandTitle.textContent !== view.mobileCommands.title) {
+      elements.mobileCommandTitle.textContent = view.mobileCommands.title;
+    }
+    elements.mobileCommandWait.textContent = view.mobileCommands.mode === "waiting" ? view.mobileCommands.wait : "";
+  }
 
   elements.soundBtn.textContent = view.sound.text;
   elements.soundBtn.classList.toggle("sound-off", view.sound.off);

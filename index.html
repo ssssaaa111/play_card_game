@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="ui-polish.css?v=20261210-workspace-fit-1" />
   <link rel="stylesheet" href="duel-focus.css?v=20261209-short-attack-1" />
   <link rel="stylesheet" href="phone-table.css?v=5">
-  <link rel="stylesheet" href="mobile-arena.css?v=1">
+  <link rel="stylesheet" href="mobile-arena.css?v=2">
 </head>
 <body>
   <div id="app">
@@ -93,6 +93,10 @@
       </section>
     </header>
 
+    <aside id="mobileCommands" aria-label="操作区">
+      <strong id="mobileCommandTitle" role="status"></strong>
+      <span id="mobileCommandWait"></span>
+    </aside>
     <main class="arena duel-table">
       <section class="versus-stage" id="versusStage" aria-label="双方对战状态" data-actor="idle">
         <span class="versus-turn" id="versusTurn">DUEL READY</span>
@@ -658,6 +662,6 @@
     <script type="module" src="src/duel-table.js?v=phone-4"></script>
     <script type="module" src="src/app.js?v=phone-1"></script>
   </template>
-  <script type="module" src="/src/phone-table.js?v=4"></script>
+  <script type="module" src="/src/phone-table.js?v=5"></script>
 </body>
 </html>

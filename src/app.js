@@ -375,6 +375,9 @@ const els = {
   pauseBtn: document.querySelector("#pauseBtn"),
   skipAttackBtn: document.querySelector("#skipAttackBtn"),
   endTurnBtn: document.querySelector("#endTurnBtn"),
+  mobileCommands: document.querySelector("#mobileCommands"),
+  mobileCommandTitle: document.querySelector("#mobileCommandTitle"),
+  mobileCommandWait: document.querySelector("#mobileCommandWait"),
   soundBtn: document.querySelector("#soundBtn"),
   musicBtn: document.querySelector("#musicBtn"),
   musicVolume: document.querySelector("#musicVolume"),
@@ -6168,6 +6171,7 @@ function render(animationKey = "") {
     ? explainChangeMonsterModeFromUiState(state, "player", state.selected.index)
     : { ok: false, reason: "请选择你场上的怪兽。" };
   renderDuelControls(els, buildDuelControlsView({
+    opponentTurn: state.turn === "ai",
     started: state.started,
     gameOver: state.gameOver,
     paused: state.paused,
