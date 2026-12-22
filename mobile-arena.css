@@ -1,0 +1,168 @@
+/* Solo touch table. Keep zone coordinates fixed across target changes. */
+@media (orientation:landscape) and (pointer:coarse) and (max-height:540px) and (min-width:480px) and (max-width:1040px) {
+  body[data-duel-phase]:not([data-duel-phase="setup"]) #app {
+    --rail:clamp(154px,23vw,200px);
+    --short-workspace-width:var(--rail);
+    --dock:clamp(70px,22dvh,110px);
+    --controls:calc(var(--rail) - 14px);
+    grid-template-rows:0 minmax(0,1fr) var(--dock);
+    gap:2px 6px;
+    background:radial-gradient(ellipse at 38% 45%,#18283d,#060d18 75%);
+    & .topbar { display:contents; }
+    & .brand, & #versusStage { display:none; }
+    & .phase {
+      position:fixed; top:6px; left:calc((100vw - var(--rail)) / 2 - 3px);
+      transform:translateX(-50%); width:clamp(94px,16vw,142px); z-index:5;
+      height:38px; min-height:0; background:#091422; border:1px solid #57647a; border-radius:18px;
+    }
+    & .arena.duel-table {
+      background:radial-gradient(ellipse at 50% 50%,#23435c4d,transparent 65%),linear-gradient(#2b1726,#101a2a 47%,#0a2a32);
+      border:1px solid #425364; box-shadow:inset 0 0 38px #020c19;
+    }
+    & .duel-table .side.duel-hud {
+      width:calc(50% - clamp(52px,8.5vw,76px)); max-width:none;
+      grid-template-columns:1fr; display:grid;
+    }
+    & .side.duel-hud .piles { display:none; }
+    & .side.duel-hud .player-card { width:100%; }
+    & .duel-table .field {
+      --field-top-inset:42px;
+      --enemy-support:0px;
+      --own-support:0px;
+      grid-template-rows:minmax(0,1fr) var(--enemy-support) 18px var(--own-support) minmax(0,1fr);
+      gap:1px; padding:1px 5px; background:transparent;
+    }
+    & .field:has(#aiTraps .trap-slot:not(.empty)) { --enemy-support:21px; }
+    & .field:has(#playerTraps .trap-slot:is(:not(.empty),.placement-candidate,.targetable)) { --own-support:21px; }
+    & .field .trap-row { min-height:0; overflow:hidden; }
+    & .field .center-line { height:18px; align-self:center; }
+    & .field .zone-row { gap:clamp(3px,1vw,10px); }
+    & .field .slot.empty:not(.placement-candidate,.targetable) {
+      border:1px dashed #beddee29; background:#060d1638; border-radius:12px; box-shadow:none;
+      color:transparent; font-size:0;
+    }
+    & .field .slot.empty:not(.placement-candidate,.targetable)::after { content:"◇"; color:#b9d6da40; font-size:18px; }
+    & .zone-row .field-monster-card {
+      position:relative; height:100%; width:100%; max-width:none;
+      display:block; padding:0; border-radius:12px; background:radial-gradient(#536b86,#112133 74%);
+    }
+    & .field-monster-card .field-card-face {
+      position:absolute; inset:0; height:auto; width:auto; display:block; transform:none;
+    }
+    & .field-monster-card .art, & .field-monster-card .art .monster-projection {
+      position:absolute; inset:0; height:100%; width:100%; transform:none; opacity:1; margin:0;
+    }
+    & .field-monster-card .monster-projection .monster-sprite {
+      position:absolute; inset:0; width:100%; height:100%; object-fit:contain; transform:scale(1.14);
+    }
+    & .field-monster-card .card-head {
+      position:absolute; inset:0 0 auto; z-index:3; display:block; background:linear-gradient(#060911ef,#0a1327a8);
+      min-height:0; padding:0; height:16px; text-align:center;
+    }
+    & .field-monster-card .card-name { font-size:clamp(10px,1.55vw,14px); line-height:16px; white-space:nowrap; }
+    & .field-monster-card :is(.card-badges,.monster-element-chip) { display:none; }
+    & .field-monster-card .card-state-rail { position:absolute; top:17px; left:1px; width:auto; max-width:100%; }
+    & .zone-row .field-monster-card > .stats {
+      position:absolute; inset:auto 0 0; z-index:4; display:flex; justify-content:space-between; gap:2px;
+      height:17px; min-height:0; background:transparent; padding:0;
+    }
+    & .zone-row .field-monster-card .stat[data-value] {
+      position:relative; display:grid; place-content:center; grid-template:1fr / 1fr; line-height:0; border-radius:6px; color:#ffdb98; background:#301e10ed; height:17px;
+    }
+    & .zone-row .field-monster-card .stat[data-value]:last-child { color:#a1f4ff; background:#08253aef; }
+    & .zone-row .field-monster-card .stat[data-value]::after { position:absolute; inset:0; display:grid; place-items:center; font-size:clamp(10px,1.65vw,15px); }
+    & #duelField .slot .field-state-chip:is(.ready,.selected) { display:none; }
+    & .field .slot.attack-target { outline:2px solid #ffbf63; outline-offset:-2px; border-radius:12px; }
+    & .field .slot.attack-target-chosen { outline:3px solid #fb6e50; outline-offset:-3px; }
+    & .duel-table #duelField .zone-row .slot.attack-target:not(.attack-target-chosen)::after { content:none; }
+    & .duel-table #duelField .zone-row .slot.attack-target-chosen::after { content:"✓"; font-size:16px; }
+    & .header-utility, & .actions, & .workspace-tabs, & #handToolbar:not([hidden]), & .hand-panel .hand-title {
+      position:fixed; right:8px; left:auto; width:var(--controls); padding:0; gap:5px;
+      grid-template-columns:1fr 1fr; z-index:6;
+    }
+    & .header-utility { top:6px; width:40px; z-index:30; }
+    & .utility-toggle { width:40px; min-width:0; padding:0; height:39px; }
+    & .utility-toggle span:last-child, & .workspace-tab-icon { display:none; }
+    & .utility-menu:not([hidden]) { position:fixed; inset:48px 8px auto auto; max-height:calc(100dvh - 56px); overflow:auto; }
+    & .utility-menu a { display:grid; align-items:center; text-align:center; text-decoration:none; }
+    & .workspace-tabs { top:6px; right:53px; width:calc(var(--controls) - 45px); grid-template-columns:1fr 1fr; }
+    & .workspace-tabs button { min-width:0; height:39px; padding:0; font-size:12px; display:flex; gap:2px; justify-content:center; }
+    & .workspace-tab-badge { font-size:10px; min-width:0; padding:0; background:none; }
+    & #utilityMenu .hand-order-shortcut { font-size:13px; }
+    & #utilityMenu .piles { display:flex; align-items:center; gap:4px; grid-column:1/-1; height:32px; }
+    & #utilityMenu .piles::before { content:"我方"; font-size:12px; }
+    & #utilityMenu .piles:has(#aiDeckCount)::before { content:"对方"; }
+    & #utilityMenu .pile { display:block; flex:1; min-height:0; padding:0; }
+    & #utilityMenu .pile span { display:flex; align-items:center; justify-content:center; gap:6px; }
+    & #utilityMenu .pile :is(small,strong) { font-size:12px; }
+    & #aiActionDock { position:fixed; inset:3px 52px auto 6px; height:43px; z-index:20; }
+    & #handToolbar:not(:has(button:not([hidden]))) { display:none; }
+    @media (max-width:567px) {
+      & .zone-row .field-monster-card .stat[data-value]::after { font-size:9px; letter-spacing:-.6px; }
+      & .zone-row .field-monster-card > .stats { gap:0; }
+      & .field .zone-row { gap:2px; }
+      & .hand-panel .hand-title { display:flex; visibility:visible; pointer-events:auto; }
+      & .hand-title-copy { display:none; }
+      & .hand-page:not([hidden]) { display:block; min-width:32px; height:36px; padding:0; }
+      & #handReadyLabel { font-size:10px; white-space:nowrap; }
+      & #handReadiness { display:flex; align-items:center; justify-content:center; flex:1 1 auto; min-width:0; padding:0; }
+      & .hand-stack::after, & .hand-stack::before { content:none; }
+    }
+    & .actions { top:calc((100dvh - var(--dock)) * .36); display:flex; flex-direction:column-reverse; }
+    & .actions .btn { width:100%; min-width:0; padding:0; }
+    & #endTurnBtn {
+      height:clamp(44px,13dvh,62px); font-size:16px; letter-spacing:2px;
+      background:linear-gradient(#ffe8af,#e3ae58); color:#281804; font-weight:800; border-radius:24px 8px;
+      border:1px solid #f8cc87; box-shadow:0 3px 0 #805730,0 0 24px #fab45428;
+    }
+    & #skipAttackBtn { background:none; box-shadow:none; border:none; color:#b4c6d1; font-size:12px; }
+    & #skipAttackBtn:disabled { display:none; }
+    & .hand-panel .hand-title { top:auto; bottom:calc(var(--dock) + 9px); }
+    & .hand-panel .hand-title #handReadiness { border:0; background:none; gap:2px; }
+    & #handReadiness::after, & .hand-readiness-dot { display:none; }
+    & #handToolbar:not([hidden]) { top:49px; }
+    & #handToolbar button { min-height:30px; }
+    &:has(#fieldActionBar:not([hidden]),#choiceActions:not([hidden])) .actions {
+      top:6px; right:54px; width:calc(var(--controls) - 46px); flex-direction:row;
+    }
+    &:has(#fieldActionBar:not([hidden]),#choiceActions:not([hidden])) .actions #endTurnBtn {
+      height:38px; font-size:12px; letter-spacing:0; border-radius:9px;
+    }
+    &:has(#fieldActionBar:not([hidden]),#choiceActions:not([hidden])) #skipAttackBtn { display:none; }
+    & #handCommand > :is(#choiceActions,#fieldActionBar):not(.fusion-choice,.split-choice,.material-choice) {
+      top:56px; max-height:calc(100dvh - var(--dock) - 68px); overflow-y:auto;
+      width:var(--controls);
+    }
+    & .hand-panel { background:transparent; border:0; box-shadow:none; }
+    & #hand { gap:6px; padding:5px 2px 0; }
+    & #hand .card {
+      flex-basis:clamp(106px,calc(16.666% - 5px),158px);
+      border-radius:12px 12px 4px 4px; display:block; overflow:hidden;
+      background-color:#142034; border:1px solid #6e778a;
+    }
+    & #hand .card.action-ready { border-color:#63cdbc; box-shadow:inset 0 0 10px #5affd92b; }
+    & #hand .card.selected { transform:translateY(-4px); border-color:#ffc56b; }
+    & #hand .card .art { opacity:1; }
+    & #hand .card .card-head { position:absolute; inset:auto 0 0; text-align:center; }
+    & #hand .card .card-name { background:linear-gradient(transparent,#050b16 40%); font-size:13px; padding:8px 1px 1px; }
+    & #hand .card .hand-reorder-grip, & #hand .card .card-detail-entry {
+      position:absolute; top:0; bottom:auto; height:calc(100% - 23px); max-height:42px; width:30px;
+      border:0; background:#03091585; border-radius:8px; color:#e6fcff;
+    }
+    & #hand .card .hand-reorder-grip { left:0; right:auto; }
+    & #hand .card .card-detail-entry { right:0; left:auto; font-size:0; }
+    & #hand .card .card-detail-entry::after { content:"ⓘ"; font-size:18px; }
+    & #hand .card .action-tag { display:none; }
+    & #hand .card.selected .action-tag { display:block; position:absolute; inset:0 0 auto; width:100%; pointer-events:none; }
+  }
+  body[data-duel-phase]:not([data-duel-phase="setup"]) {
+    --arena-rail:clamp(154px,23vw,200px);
+    & #phaseStage { left:calc((100vw - var(--arena-rail)) / 2); width:min(290px,100vw - var(--arena-rail) - 24px); }
+    & #toast {
+      inset:auto 8px calc(clamp(70px,22dvh,110px) + 8px) auto;
+      translate:none; transform:none; width:calc(var(--arena-rail) - 14px);
+      font-size:11px; line-height:15px; padding:5px; pointer-events:none;
+    }
+  }
+  body:not([data-duel-selection="none"]) #app .hand-panel .hand-title { display:none; }
+}

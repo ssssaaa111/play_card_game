@@ -23,6 +23,7 @@ if (window === top && phone.matches) {
     base.target = "_top";
     document.head.append(base);
     installTableRotation(window.frameElement);
+    installArenaMenu();
   }
   for (const entry of launch.content.querySelectorAll("script")) {
     const script = document.createElement("script");
@@ -31,6 +32,27 @@ if (window === top && phone.matches) {
     script.src = entry.src;
     document.body.append(script);
   }
+}
+
+function installArenaMenu() {
+  const menu = document.querySelector("#utilityMenu");
+  const guide = menu?.querySelector("#guideBtn");
+  if (!guide || !document.querySelector("#handSortType")) return;
+  const compact = matchMedia("(orientation:landscape) and (pointer:coarse) and (max-height:540px) and (min-width:480px) and (max-width:1040px)");
+  // Move the real controls so their state and listeners survive rotation.
+  const controls = [...document.querySelectorAll('.actions a[href="/online.html"],#handSortType,#handResetOrder,.duel-hud .piles')].map(node => {
+    const anchor = document.createComment("arena control");
+    node.before(anchor);
+    return { node, anchor };
+  });
+  function sync() {
+    for (const { node, anchor } of controls) {
+      if (compact.matches) guide.before(node);
+      else anchor.after(node);
+    }
+  }
+  compact.addEventListener("change", sync);
+  sync();
 }
 
 function installTableRotation(frame) {
