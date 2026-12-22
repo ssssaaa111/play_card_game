@@ -1986,7 +1986,7 @@ function currentHandPlacementSelection() {
     mode,
     text: mode === "single"
       ? `${card.name} → ${zoneName} ${indexes[0] + 1}（唯一空位）`
-      : `${card.name}：选择高亮${zoneName}直接${verb}（${indexes.length} 个可选）；确认可自动放置。`
+      : `${card.name}：点选${zoneName}（${indexes.length} 个可选），或自动${verb}。`
   };
 }
 

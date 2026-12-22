@@ -278,6 +278,7 @@ test("choice controls distinguish locked and multiple placement candidates", () 
   assert.equal(locked.choice.multiple, false);
   assert.equal(locked.choice.selectionMode, "single");
   assert.equal(locked.choice.placement, true);
+  assert.equal(locked.choice.text, "赤焰幼龙 → 召唤区 4（唯一空位）");
   assert.equal(locked.choice.cancelText, "取消");
 
   const multiple = buildDuelControlsView({
@@ -285,10 +286,12 @@ test("choice controls distinguish locked and multiple placement candidates", () 
     canAct: true,
     selectedHandReady: true,
     selectedHandName: "赤焰幼龙",
+    selectedHandReason: "赤焰幼龙：选择高亮召唤区",
     selectionMode: "multiple",
     placementKind: "summon"
   });
   assert.equal(multiple.choice.single, false);
+  assert.equal(multiple.choice.text, "赤焰幼龙：选择高亮召唤区");
   assert.equal(multiple.choice.multiple, true);
   assert.equal(multiple.choice.selectionMode, "multiple");
 });

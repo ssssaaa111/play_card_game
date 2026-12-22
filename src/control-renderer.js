@@ -89,7 +89,9 @@ export function buildDuelControlsView({
   } else if (hasTribute && selectionPrompt) {
     choiceText = selectionPrompt;
   } else if (showChoiceActions) {
-    choiceText = `${selectedHandName}：${selectedHandReason || "确认后发动。"}`;
+    choiceText = placementKind && selectedHandReason
+      ? selectedHandReason
+      : `${selectedHandName}：${selectedHandReason || "确认后发动。"}`;
   }
 
   const volumePercent = Math.round(Number(musicVolume) * 100);

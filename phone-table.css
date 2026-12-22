@@ -68,10 +68,10 @@
     touch-action:pan-x;
     position:relative;
     display:grid;
-    grid-template: 1fr 1fr / minmax(0,1fr) 30px;
-    gap:1px;
+    grid-template: 1fr 1fr / minmax(0,1fr) 36px;
+    gap:1px 2px;
     align-items:center;
-    flex:0 0 clamp(106px,calc(20% - 3.3px),180px);
+    flex:0 0 clamp(136px,calc(20% - 3.3px),180px);
     width:auto;
     min-width:0;
     min-height:0;
@@ -137,8 +137,24 @@
     line-height:15px;
     text-align:center;
   }
-  #app #hand .card .card-detail-entry { grid-area:2 / 2; }
-  #app #hand .card .hand-reorder-grip { grid-area:1 / 2; }
+  /* Separate the two full-height targets, leaving the centre free for play and pan. */
+  #app #hand .card:has(.hand-reorder-grip) {
+    grid-template-columns:28px minmax(0,1fr) 36px;
+  }
+  #app #hand .card:has(.hand-reorder-grip) :is(.card-head,.action-tag) { grid-column:2; min-width:0; }
+  #app #hand .card .card-detail-entry { grid-area:1 / -2 / -1 / -1; }
+  #app #hand .card .hand-reorder-grip { grid-area:1 / 1 / -1 / 2; display:grid; font-size:16px; }
+  #app #hand .card .hand-reorder-grip:active { background:#225351; }
+  @media (max-width:720px) {
+    #app #hand .card { flex-basis:max(136px,calc(25% - 3px)); }
+    #app .duel-table .field-monster-card .monster-element-chip { display:none; }
+    #app .duel-table .field-monster-card .card-name {
+      min-width:0;
+      white-space:nowrap;
+      overflow:hidden;
+      text-overflow:ellipsis;
+    }
+  }
   body[data-online-status] #app #handPanel .hand-title {
     display:flex;
     position:fixed;
@@ -322,7 +338,6 @@
   #app .duel-table .side.duel-hud .piles .pile { margin:0; }
   #app #hand .card .card-name { font-size:13px; }
   #app #hand .card .action-tag { font-size:11px; }
-  #app #hand .card { grid-template-columns:minmax(0,1fr) 36px; }
   #app #hand .card .card-detail-entry { height:100%; }
   #app #hand .card .hand-reorder-grip { opacity:.8; }
   #app .hand-panel .hand-readiness { justify-content:center; width:100%; }
@@ -363,7 +378,7 @@
   #app #hand .card.selected .action-tag { background:#ffda8a; color:#181309; }
   #app #hand .card .card-detail-entry { font-size:11px; }
 }
-@media (orientation:landscape) and (pointer:coarse) and (max-height:540px) and (min-width:721px) and (max-width:1040px) {
+@media (orientation:landscape) and (pointer:coarse) and (max-height:540px) and (min-width:568px) and (max-width:1040px) {
   body:not([data-online-status="waiting"]) #app {
     --short-workspace-width:clamp(218px,28vw,260px);
     --rail:var(--short-workspace-width);
@@ -414,7 +429,13 @@
   }
   #app .hand-title .hand-page:disabled { opacity:.35; }
   #app .hand-stack::before, #app .hand-stack::after { content:none; }
-  #app .hand-title .hand-readiness { min-width:0; padding-inline:2px; }
+  #app .hand-title #handReadiness { flex:1 1 auto; min-width:0; padding-inline:2px; justify-content:center; }
+  @media (max-width:720px) {
+    body:not([data-online-status="waiting"]) #app { --short-workspace-width:clamp(180px,30vw,218px); }
+    #app .hand-title .hand-page:not([hidden]) { width:34px; min-width:34px; }
+    #app #handReadiness .hand-readiness-dot { display:none; }
+    body #toast { --rail:clamp(180px,30vw,218px); }
+  }
   #app .hand-title .hand-readiness small { white-space:nowrap; }
   #app .hand-title .hand-readiness { display:flex; align-items:center; gap:5px; }
   #app #handCommand > #fieldActionBar, #app #handCommand > #choiceActions:not(.fusion-choice,.split-choice,.online-effect-choice) {
