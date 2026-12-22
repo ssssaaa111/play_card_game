@@ -1,0 +1,123 @@
+/* A separate viewport keeps landscape media queries, fixed dialogs and touch
+   coordinates in the same coordinate system even in portrait-only WebViews. */
+const launch = document.querySelector("#gameModules");
+const phone = matchMedia("(pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 600px)");
+
+if (window === top && phone.matches) {
+  const frame = document.createElement("iframe");
+  frame.id = "phoneTable";
+  frame.title = document.title;
+  frame.style.cssText = "position:fixed;inset:0;border:0;width:100%;height:100%;transform-origin:0 0";
+  const url = new URL(location.href);
+  url.searchParams.set("tableFrame", "1");
+  frame.src = url.href;
+  document.documentElement.style.overflow = "hidden";
+  document.body.replaceChildren(frame);
+} else {
+  if (window.frameElement?.id === "phoneTable") {
+    const url = new URL(location.href);
+    url.searchParams.delete("tableFrame");
+    history.replaceState(null, "", url);
+    parent.history.replaceState(null, "", url);
+    const base = document.createElement("base");
+    base.target = "_top";
+    document.head.append(base);
+    installTableRotation(window.frameElement);
+  }
+  for (const entry of launch.content.querySelectorAll("script")) {
+    const script = document.createElement("script");
+    script.type = "module";
+    script.async = false;
+    script.src = entry.src;
+    document.body.append(script);
+  }
+}
+
+function installTableRotation(frame) {
+  // Some WebViews pan in screen coordinates even though touch coordinates
+  // are already in table space. Only intercept swipes in the rotated hand.
+  const hand = document.querySelector("#hand");
+  let swipe;
+  hand.addEventListener("touchstart", event => {
+    swipe = frame.style.transform && hand.scrollWidth > hand.clientWidth &&
+      event.touches.length === 1 &&
+      !event.target.closest(".hand-reorder-grip")
+      ? { x: event.touches[0].clientX, left: hand.scrollLeft }
+      : null;
+  }, { passive: true });
+  hand.addEventListener("touchmove", event => {
+    if (!swipe || event.touches.length !== 1) return;
+    const dx = swipe.x - event.touches[0].clientX;
+    if (Math.abs(dx) < 6 && !swipe.moved) return;
+    swipe.moved = true;
+    if (event.cancelable) event.preventDefault();
+    hand.scrollLeft = swipe.left + dx;
+  }, { passive: false });
+  const menu = document.querySelector("#utilityMenu, .online-tools-menu");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "btn";
+  menu.querySelector("#guideBtn, #soundBtn").before(button);
+  const host = parent.document;
+  const full = button.cloneNode();
+  const request = host.documentElement.requestFullscreen || host.documentElement.webkitRequestFullscreen;
+  const exit = host.exitFullscreen || host.webkitExitFullscreen;
+  const active = () => host.fullscreenElement || host.webkitFullscreenElement;
+  async function fullscreen(enter) {
+    try {
+      if (enter) await request.call(host.documentElement, { navigationUI: "hide" });
+      else await exit.call(host);
+    } catch {
+      // Embedded browsers may deny fullscreen. Keep the rotated table playable.
+      full.textContent = "全屏受限";
+    }
+  }
+  if (request && exit) {
+    button.after(full);
+    const update = () => {
+      full.textContent = active() ? "退出全屏" : "进入全屏";
+      fit();
+    };
+    full.onclick = () => fullscreen(!active());
+    host.addEventListener("fullscreenchange", update);
+    host.addEventListener("webkitfullscreenchange", update);
+    full.textContent = "进入全屏";
+    // Request during the initiating gesture, before the asynchronous room update.
+    document.addEventListener("click", event => {
+      const start = event.target.closest("#modalRestart, #startBtn, #readyButton");
+      if (!start || active() || !landscape) return;
+      if (start.id === "readyButton" ? start.textContent === "准备" : document.body.dataset.duelPhase === "setup") {
+        fullscreen(true);
+      }
+    }, true);
+  }
+  let landscape = true;
+  try { landscape = localStorage.getItem("tableOrientation") !== "portrait"; } catch {}
+  function fit() {
+    const { duelPhase, onlineStatus } = document.body.dataset;
+    const playing = onlineStatus ? onlineStatus === "playing" : duelPhase && duelPhase !== "setup";
+    const { innerWidth: w, innerHeight: h } = parent;
+    const rotate = landscape && playing && w < h && w <= 600;
+    frame.style.width = rotate ? h + "px" : "100%";
+    frame.style.height = rotate ? w + "px" : "100%";
+    frame.style.transform = rotate ? "translateX(" + w + "px) rotate(90deg)" : "";
+    button.textContent = landscape ? "切换竖屏" : "自动横屏";
+    button.style.display = w < h ? "" : "none";
+  }
+  button.onclick = () => {
+    landscape = !landscape;
+    try { localStorage.setItem("tableOrientation", landscape ? "landscape" : "portrait"); } catch {}
+    if (menu.id) document.querySelector("#utilityMenuToggle").click();
+    else menu.closest("details").open = false;
+    fit();
+  };
+  new MutationObserver(fit).observe(document.body, {
+    attributes: true, attributeFilter: ["data-duel-phase", "data-online-status"]
+  });
+  parent.addEventListener("resize", fit);
+  window.addEventListener("pagehide", event => {
+    if (!event.persisted) parent.removeEventListener("resize", fit);
+  });
+  window.addEventListener("pageshow", fit);
+  fit();
+}

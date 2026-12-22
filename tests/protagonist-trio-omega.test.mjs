@@ -257,7 +257,7 @@ test("staged trio finale separates each god draw and exposes a split-token tribu
     "trio-moon-dominion",
     "trio-sun-judicator",
     "mirror-snare",
-    "chain-nullifier",
+    "starforge-fusion",
     "spark-split",
     "nova-squire",
     "war-chant",
@@ -268,7 +268,7 @@ test("staged trio finale separates each god draw and exposes a split-token tribu
     "trio-star-herald"
   ]);
   assert.deepEqual(deckPresets.trioOmegaRivalAscension.ids.slice(20, 25), [
-    "starforge-fusion",
+    "chain-nullifier",
     "gale-mage",
     "ember-drake",
     "flare-gale-archon",
@@ -287,8 +287,12 @@ test("staged trio finale separates each god draw and exposes a split-token tribu
 
   const setup = buildScenarioState(scenario, {
     playerPreset: "protagonistTrioOmegaFull",
-    aiPreset: "trioOmegaRivalAscension"
+    aiPreset: "trioOmegaRivalAscension",
+    shuffleSeed: 42
   });
+  assert.deepEqual(setup.player.deck.map((card) => card.id), scenario.playerDeck);
+  assert.deepEqual(setup.ai.deck.slice(0, 12).map((card) => card.id), scenario.aiDeck.slice(0, 12));
+  assert.notDeepEqual(setup.ai.deck.slice(12).map((card) => card.id), scenario.aiDeck.slice(12));
   const opened = drawOpeningHands({
     player: { ...createDuelist(PLAYER), ...setup.player },
     ai: { ...createDuelist(AI), ...setup.ai }
@@ -299,6 +303,7 @@ test("staged trio finale separates each god draw and exposes a split-token tribu
 
   assert.deepEqual(openingGods, ["trio-sun-judicator"]);
   assert.equal(opened.ai.hand.some((card) => card.id === "spark-split"), true);
+  assert.equal(opened.ai.hand.some((card) => card.id === "chain-nullifier"), false);
   assertValidGameState(buildEngineStateFromUiState({
     ...opened,
     turn: PLAYER,

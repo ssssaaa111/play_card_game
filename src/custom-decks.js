@@ -8,6 +8,9 @@ export const MAX_COPIES_PER_CARD = 3;
 export const DECK_NAME_MAX_LENGTH = 24;
 
 const FALLBACK_DECK_NAME = "我的卡组";
+const BACKUP_FORMAT = "star-duel-deck";
+const BACKUP_VERSION = 1;
+const cardsById = new Map(library.map((card) => [card.id, card]));
 
 function browserStorage() {
   return typeof globalThis !== "undefined" &&
@@ -98,12 +101,11 @@ export function removeCustomDeck(id, storage = browserStorage()) {
 }
 
 export function validateCustomDeck(ids = []) {
-  const knownIds = new Set(library.map((card) => card.id));
   const counts = new Map();
   let total = 0;
   let unknown = 0;
   ids.forEach((id) => {
-    if (!knownIds.has(id)) {
+    if (!cardsById.has(id)) {
       unknown += 1;
       return;
     }
@@ -126,7 +128,7 @@ export function validateCustomDeck(ids = []) {
   }
   const overCopy = [...counts.entries()]
     .filter(([, count]) => count > MAX_COPIES_PER_CARD)
-    .map(([id, count]) => `${id} x${count}`);
+    .map(([id, count]) => `${cardsById.get(id).name}（${id}）×${count}`);
   if (overCopy.length) {
     errors.push({
       code: "copy-limit",
@@ -147,6 +149,49 @@ export function validateCustomDeck(ids = []) {
     unknown,
     counts: Object.fromEntries(counts)
   };
+}
+
+export function serializeCustomDeckBackup({ name, ids }) {
+  return JSON.stringify({
+    format: BACKUP_FORMAT,
+    version: BACKUP_VERSION,
+    name: normalizeDeckName(name),
+    ids
+  }, null, 2) + "\n";
+}
+
+export function parseCustomDeckBackup(text) {
+  let backup;
+  try {
+    backup = JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch (error) {
+    throw new Error("备份文件不是有效的 JSON。");
+  }
+  if (backup?.format !== BACKUP_FORMAT) {
+    throw new Error("请选择星魂决斗导出的卡组备份文件。");
+  }
+  if (backup.version !== BACKUP_VERSION) {
+    throw new Error("此卡组备份的版本不受支持，请检查 version 字段。");
+  }
+  const name = typeof backup.name === "string" ? backup.name.trim() : "";
+  if (!name || name.length > DECK_NAME_MAX_LENGTH || /[\r\n]/.test(name)) {
+    throw new Error(`卡组名（name）须为一行 1 至 ${DECK_NAME_MAX_LENGTH} 个字符。`);
+  }
+  const { ids } = backup;
+  if (!Array.isArray(ids)) {
+    throw new Error("牌表（ids）须为卡牌 ID 列表。");
+  }
+  const invalidIndex = ids.findIndex((id) => !cardsById.has(id));
+  if (invalidIndex >= 0) {
+    const id = ids[invalidIndex];
+    const entry = typeof id === "string" && id.trim() ? `找不到卡牌 ID ${JSON.stringify(id)}` : "须填写卡牌 ID";
+    throw new Error(`牌表第 ${invalidIndex + 1} 项${entry}。`);
+  }
+  const validation = validateCustomDeck(ids);
+  if (!validation.ok) {
+    throw new Error(validation.errors.map(({ message }) => message).join("；"));
+  }
+  return { name, ids };
 }
 
 export function deckDefinitionMap(deckPresets = {}, customDecks = []) {

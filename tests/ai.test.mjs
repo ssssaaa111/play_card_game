@@ -1261,6 +1261,43 @@ test("scripted pressure AI uses split tokens to build tribute bodies for a stage
   assert.equal(action?.reason, "tributeDevelopment");
 });
 
+test("pressure goals score a legal Split that can complete one god summon this turn", () => {
+  const star = monster({ id: "trio-star-herald", tributeCost: 3 });
+  const moon = monster({ id: "trio-moon-warden", tributeCost: 3 });
+  const split = spell("splitToken", { id: "spark-split" });
+  const owner = {
+    lp: 900,
+    hand: [star, split],
+    field: [monster({ id: "nova-squire" }), null, null, null, null],
+    normalSummonsUsed: 0,
+    extraSummon: 0
+  };
+  const choose = (turnGoal, overrides = {}, canActivateSpell = () => true) => {
+    const liveOwner = { ...owner, ...overrides };
+    return chooseAiSpellAction({
+      hand: liveOwner.hand,
+      owner: liveOwner,
+      rival: { lp: 2600, field: [] },
+      aiStyle: "scriptedPressure",
+      turnGoal,
+      canActivateSpell
+    });
+  };
+
+  for (const goal of ["survive", "finishPressure"]) {
+    const action = choose(goal);
+    assert.equal(action?.card, split);
+    assert.equal(action?.score, 94);
+    assert.equal(action?.reason, "tributeDevelopment");
+  }
+  assert.equal(choose("lethal"), null);
+  assert.equal(choose("survive", { normalSummonsUsed: 1 }), null);
+  assert.equal(choose("survive", { normalSummonsUsed: 1, extraSummon: 1 })?.card, split);
+  assert.equal(choose("survive", { field: [moon, null, null, null, null] }), null);
+  assert.equal(choose("survive", { hand: [moon, star, split] }), null);
+  assert.equal(choose("survive", {}, () => false), null);
+});
+
 test("AI selects a complete defensive fusion action when its life is under pressure", () => {
   const fusion = spell("fusionSummon", { id: "starforge-fusion", name: "星魂融合" });
   const ember = monster({ id: "ember-drake", uid: "ember-1", atk: 1400 });

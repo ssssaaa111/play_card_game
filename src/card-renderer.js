@@ -75,8 +75,8 @@ export function createCardElement(doc, card, options = {}) {
     ${showStateRail ? `<div class="card-state-rail">${model.stateChips.map((chip) => `<span class="card-state-chip ${escapeHtml(chip.tone)}"${chip.detail ? ` title="${escapeHtml(chip.detail)}"` : ""}>${escapeHtml(chip.label)}</span>`).join("")}</div>` : ""}
     <div class="card-text ${escapeHtml(model.textMode)}">${escapeHtml(model.text)}</div>
     <div class="stats">
-      <div class="stat">${escapeHtml(model.stats[0])}</div>
-      <div class="stat">${escapeHtml(model.stats[1])}</div>
+      <div class="stat" data-value="${card.type === "monster" ? escapeHtml(totalAtk(card)) : ""}">${escapeHtml(model.stats[0])}</div>
+      <div class="stat" data-value="${card.type === "monster" ? escapeHtml(totalDef(card)) : ""}">${escapeHtml(model.stats[1])}</div>
     </div>
   `;
   return el;

@@ -6,7 +6,7 @@ import { createDuelist, cardById } from "../src/deck.js";
 import { buildEngineStateFromUiState } from "../src/engine-adapter.js";
 import { createDuelSessionConfig, ControllerKind, DuelMode } from "../src/duel-session.js";
 import { deckPresets } from "../src/data.js";
-import { spectatorCard, spectatorClock, spectatorStatus, spectatorTimeline } from "../src/spectator-ui.js";
+import { spectatorCard, spectatorChain, spectatorClock, spectatorStatus, spectatorTimeline } from "../src/spectator-ui.js";
 
 function fixedState({ seatIds = ["p1", "p2"] } = {}) {
   const card = (id, uid) => ({ ...cardById(id), uid, mode: "attack", used: false, tempAtk: 0, tempDef: 0 });
@@ -94,12 +94,19 @@ test("a trap becomes public only after it is committed and response candidates r
   let view = room.spectatorView();
   assert.equal(view.machine.chain[0].card.name, "镜光反制");
   assert.ok(!JSON.stringify(view).includes("secret-counter"));
+  const masked = { ...view, machine: { ...view.machine, chain: [...view.machine.chain, { linkId: 2, committed: false }] } };
+  const pending = spectatorChain(masked);
+  assert.equal(pending.order, "如不再连锁：CL1");
+  assert.deepEqual(pending.links.map(link => [link.name, link.status]), [["镜光反制", "pending"]]);
   command(room, "one", { type: "RESPOND_CHAIN_TRAP", cardId: "secret-counter", triggerEventId: room.viewFor("p1").chainResponse.triggerEventId }, "counter");
   view = room.spectatorView();
   assert.equal(view.players.p2.lp, 2300);
   assert.equal(view.players.p1.monsterZone[0].used, true);
   assert.equal(view.machine.chainLength, 0);
   assert.ok(view.recentEvents.some((event) => event.type === "CHAIN_RESOLVED"));
+  const settled = spectatorChain({ ...view, recentEvents: [] });
+  assert.equal(settled.order, "结算顺序：CL2 → CL1");
+  assert.deepEqual(settled.links.map(link => [link.name, link.statusLabel]), [["断链裁决", "已生效"], ["镜光反制", "被 CL2 无效"]]);
 });
 
 test("spectator membership never consumes a seat changes revisions or pauses player clocks", () => {

@@ -61,6 +61,7 @@ test("open battle window enables manual turn controls without a pending selectio
   assert.deepEqual(view.fieldAction, {
     hidden: false,
     name: "赤焰幼龙",
+    confirmation: false,
     status: "可攻击 · 选择目标",
     attack: {
       disabled: false,
@@ -100,6 +101,7 @@ test("mode button is disabled after the selected monster already changed positio
   assert.deepEqual(view.fieldAction, {
     hidden: false,
     name: "铁壁守卫",
+    confirmation: false,
     status: "守备表示怪兽不能攻击。",
     attack: {
       disabled: true,
@@ -276,6 +278,7 @@ test("choice controls distinguish locked and multiple placement candidates", () 
   assert.equal(locked.choice.multiple, false);
   assert.equal(locked.choice.selectionMode, "single");
   assert.equal(locked.choice.placement, true);
+  assert.equal(locked.choice.text, "赤焰幼龙 → 召唤区 4（唯一空位）");
   assert.equal(locked.choice.cancelText, "取消");
 
   const multiple = buildDuelControlsView({
@@ -283,10 +286,12 @@ test("choice controls distinguish locked and multiple placement candidates", () 
     canAct: true,
     selectedHandReady: true,
     selectedHandName: "赤焰幼龙",
+    selectedHandReason: "赤焰幼龙：选择高亮召唤区",
     selectionMode: "multiple",
     placementKind: "summon"
   });
   assert.equal(multiple.choice.single, false);
+  assert.equal(multiple.choice.text, "赤焰幼龙：选择高亮召唤区");
   assert.equal(multiple.choice.multiple, true);
   assert.equal(multiple.choice.selectionMode, "multiple");
 });

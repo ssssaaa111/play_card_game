@@ -400,11 +400,11 @@ export const deckPresets = {
     label: "三曜逐神降临对手",
     setupVisibility: "internal",
     ids: [
-      "trio-moon-dominion", "trio-sun-judicator", "mirror-snare", "chain-nullifier", "spark-split",
+      "trio-moon-dominion", "trio-sun-judicator", "mirror-snare", "starforge-fusion", "spark-split",
       "nova-squire", "war-chant", "void-hound", "trio-moon-warden", "nova-squire",
       "spark-split", "trio-star-herald", "star-lancer", "trio-sun-judicator", "void-lock",
       "trio-star-herald", "battle-trance", "trio-moon-warden", "mirror-snare", "overclock-core",
-      "starforge-fusion", "gale-mage", "ember-drake", "flare-gale-archon", "tempest-aegis-archon",
+      "chain-nullifier", "gale-mage", "ember-drake", "flare-gale-archon", "tempest-aegis-archon",
       "trio-moon-dominion", "trio-sun-judicator", "trio-moon-warden", "trio-star-herald", "mirror-snare",
       "chain-nullifier", "void-siege-breaker", "corebreak-edict", "pierce-line", "summon-flare",
       "nova-squire", "spark-split", "star-lancer", "war-chant", "trio-moon-dominion"
@@ -786,6 +786,40 @@ export const scenarioSetups = {
     aiField: ["trio-sun-judicator", "nova-squire"],
     aiHand: ["trio-moon-warden", "spark-split", "war-chant"],
     aiDeck: ["guard-sigil"],
+    aiStyle: "scriptedPressure"
+  },
+  trioStarRebuildPlanning: {
+    label: "星曜祭品重建对照",
+    setupVisibility: "internal",
+    text: "月曜已经登场。对手场上另有三只祭品候选，需要再过一回合才能抽到星火分裂。",
+    goal: "对照首回合保留三个祭品，或击破新星侍从后交回合，观察星曜独立登场的时间。",
+    playerLp: 6000,
+    aiLp: 6000,
+    playerField: ["solar-vanguard"],
+    playerDeck: ["guard-sigil", "guard-sigil", "guard-sigil"],
+    aiField: [
+      { id: "trio-moon-warden", mode: "defense" },
+      { id: "nova-squire", mode: "defense" },
+      { id: "iron-guardian", mode: "defense" },
+      { id: "void-hound", mode: "defense" }
+    ],
+    aiHand: ["trio-star-herald"],
+    aiDeck: ["guard-sigil", "spark-split", "war-chant"],
+    deckShuffleOwners: [],
+    aiStyle: "scriptedPressure"
+  },
+  trioStarPressuredRebuild: {
+    label: "星曜受压展开",
+    setupVisibility: "internal",
+    text: "对手只剩 900 LP，场上有一只新星侍从，手里有星曜和星火分裂。",
+    goal: "结束回合，观察对手在生存压力下先补足祭品，再独立召唤星曜。",
+    playerLp: 4000,
+    aiLp: 900,
+    playerField: ["solar-vanguard"],
+    playerDeck: ["guard-sigil", "guard-sigil"],
+    aiField: ["nova-squire"],
+    aiHand: ["trio-star-herald", "spark-split"],
+    aiDeck: ["guard-sigil", "guard-sigil"],
     aiStyle: "scriptedPressure"
   },
   trioAdaptiveCounterPlanning: {
@@ -1968,7 +2002,7 @@ export const scenarioSetups = {
       "第三尊神进入手牌后，根据生命值决定抢终结还是继续切断三祭品。"
     ],
     playerLp: 4000,
-    aiLp: 4000,
+    aiLp: 6000,
     openingDrawCount: 5,
     playerHand: [],
     aiHand: [],
@@ -1979,6 +2013,7 @@ export const scenarioSetups = {
     playerDeck: deckPresets.protagonistTrioOmegaFull.ids,
     aiDeck: deckPresets.trioOmegaRivalAscension.ids,
     aiDeckShuffleRange: [12, 40],
+    deckShuffleOwners: ["ai"],
     storyBeats: [
       {
         id: "ascension-opening-tribute-broken",

@@ -24,6 +24,13 @@ form label { flex: 1 1 160px; max-width: 290px; }
 .watch-phase { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; color: #ffe0a0; border-block: 1px solid #4e4834; padding: 12px 0; }
 .watch-phase span { font-size: 12px; color: #b3c5ce; }
 .watch-stale { border: 1px solid #dc9c5c; padding: 12px; color: #ffe0a0; }
+.watch-chain-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.watch-chain-link { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; align-items: start; padding: 8px; border: 1px solid #2c3b4a; border-radius: 6px; background: #0c1420; overflow-wrap: anywhere; }
+.watch-chain-number { grid-row: span 2; min-width: 34px; padding: 2px 4px; border-radius: 4px; color: #ffe0a0; background: #302839; text-align: center; font-variant-numeric: tabular-nums; }
+.watch-chain-state { grid-column: 2; color: #acbdcc; font-size: 12px; }
+.watch-chain-link[data-state="resolved"] .watch-chain-state { color: #8fe8b5; }
+.watch-chain-link[data-state="negated"] .watch-chain-state { color: #ffb1ba; }
+.watch-panel :is(#watchChainOrder, #watchChainOutcome) { color: #e8eef8; overflow-wrap: anywhere; }
 .watch-player-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; align-items: center; }
 .watch-player[data-turn="true"] { border-color: #9d8750; }
 .watch-player-head h2 { margin: 0; overflow-wrap: anywhere; }

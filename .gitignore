@@ -1,5 +1,6 @@
 .idea/
 .tmp/
+.wrangler/
 .data/
 tmpchrome*/
 server.err.log

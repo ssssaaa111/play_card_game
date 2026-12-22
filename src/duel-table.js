@@ -34,6 +34,12 @@ export function createDuelTableController(documentRef = document) {
   const field = documentRef.querySelector(".duel-table .field");
   const hand = documentRef.querySelector("#hand");
   const handStack = documentRef.querySelector(".hand-stack");
+  const handPageBack = documentRef.querySelector("#handPageBack");
+  const handPageNext = documentRef.querySelector("#handPageNext");
+  const handReadiness = documentRef.querySelector("#handReadiness");
+  const readyCards = () => hand?.querySelectorAll(".card.action-ready:not(.action-blocked)") || [];
+  let locatedUid = "";
+  let highlightTimer;
   const handPanel = documentRef.querySelector(".hand-panel");
   const handGuide = documentRef.querySelector("#handGuide");
   const handReadyCount = documentRef.querySelector("#handReadyCount");
@@ -219,7 +225,7 @@ export function createDuelTableController(documentRef = document) {
   }
 
   function startTimelineDrag(event) {
-    if (!timeline || event.button !== 0 || event.target.closest("button, a, input, select")) return;
+    if (!timeline || event.pointerType === "touch" || event.button !== 0 || event.target.closest("button, a, input, select")) return;
     if (timeline.scrollHeight <= timeline.clientHeight && timeline.scrollWidth <= timeline.clientWidth) return;
     timelineDrag = {
       pointerId: event.pointerId,
@@ -260,7 +266,39 @@ export function createDuelTableController(documentRef = document) {
     handStack.dataset.scrollable = String(scrollable);
     handStack.dataset.scrollStart = String(!scrollable || hand.scrollLeft <= 4);
     handStack.dataset.scrollEnd = String(!scrollable || hand.scrollLeft >= maxScroll - 4);
+    if (handPageBack && handPageNext) {
+      handPageBack.hidden = handPageNext.hidden = !scrollable;
+      handPageBack.disabled = handStack.dataset.scrollStart === "true";
+      handPageNext.disabled = handStack.dataset.scrollEnd === "true";
+    }
   }
+
+  function pageHand(event) {
+    const cardWidth = hand.querySelector(".card")?.offsetWidth || 0;
+    const step = Math.max(cardWidth, hand.clientWidth - cardWidth);
+    hand.scrollLeft += event.currentTarget === handPageNext ? step : -step;
+  }
+  handPageBack?.addEventListener("click", pageHand);
+  handPageNext?.addEventListener("click", pageHand);
+  function locateReadyCard() {
+    const cards = [...readyCards()];
+    if (!cards.length) return;
+    const index = cards.findIndex(card => card.dataset.cardUid === locatedUid);
+    const next = cards[(index + 1) % cards.length];
+    locatedUid = next.dataset.cardUid;
+    const bounds = hand.getBoundingClientRect();
+    const rect = next.getBoundingClientRect();
+    if (getComputedStyle(hand).flexDirection === "column") {
+      hand.scrollTop += rect.top - bounds.top + (rect.height - bounds.height) / 2;
+    } else {
+      hand.scrollLeft += rect.left - bounds.left + (rect.width - bounds.width) / 2;
+    }
+    hand.querySelector("[data-located]")?.removeAttribute("data-located");
+    next.setAttribute("data-located", "");
+    clearTimeout(highlightTimer);
+    highlightTimer = setTimeout(() => next.removeAttribute("data-located"), 1600);
+  }
+  handReadiness?.addEventListener("click", locateReadyCard);
 
   function focusSelectedHandCard(selectedCard) {
     if (!hand) return;
@@ -297,7 +335,8 @@ export function createDuelTableController(documentRef = document) {
     const phase = body?.dataset.duelPhase || "setup";
     const canAct = body?.dataset.duelCanAct === "true";
     const selection = body?.dataset.duelSelection || "none";
-    const readyCount = hand?.querySelectorAll(".card.action-ready:not(.action-blocked)").length || 0;
+    const readyCount = readyCards().length;
+    if (handReadiness) handReadiness.disabled = !canAct || !readyCount || selection !== "none";
     const selectedCard = hand?.querySelector(".card.selected");
     const selectedName = selectedCard?.dataset.cardName || "";
     const choiceActive = Boolean(choiceActions && !choiceActions.hidden);
@@ -436,8 +475,12 @@ export function createDuelTableController(documentRef = document) {
 
   detailToggle?.addEventListener("click", () => toggleDrawer("detail"));
   timelineToggle?.addEventListener("click", () => toggleDrawer("timeline"));
-  detailClose?.addEventListener("click", () => setDrawer("detail", false));
-  timelineClose?.addEventListener("click", () => setDrawer("timeline", false));
+  detailClose?.addEventListener("click", () => {
+    if (setDrawer("detail", false)) detailToggle?.focus({ preventScroll: true });
+  });
+  timelineClose?.addEventListener("click", () => {
+    if (setDrawer("timeline", false)) timelineToggle?.focus({ preventScroll: true });
+  });
   const timelineFilterHandler = (event) => setTimelineFilter(event.currentTarget.dataset.timelineFilter);
   for (const button of timelineFilters) button.addEventListener("click", timelineFilterHandler);
   const timelineZoomOutHandler = () => changeTimelineScale(-1);
@@ -450,7 +493,7 @@ export function createDuelTableController(documentRef = document) {
   timeline?.addEventListener("pointerup", stopTimelineDrag);
   timeline?.addEventListener("pointercancel", stopTimelineDrag);
   timeline?.addEventListener("scroll", syncTimelineScrollPosition, { passive: true });
-  field?.addEventListener("click", closeCompactDrawer);
+  field?.addEventListener("click", closeCompactDrawer, { capture: true });
   hand?.addEventListener("click", closeCompactDrawer);
   hand?.addEventListener("scroll", syncHandViewport, { passive: true });
   window.addEventListener("resize", syncHandViewport);
@@ -462,7 +505,7 @@ export function createDuelTableController(documentRef = document) {
   });
 
   documentRef.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
+    if (event.key !== "Escape" || event.defaultPrevented) return;
     if (utilityMenu && !utilityMenu.hidden) {
       setUtilityMenu(false);
       utilityToggle?.focus();
@@ -591,7 +634,12 @@ export function createDuelTableController(documentRef = document) {
       timeline?.removeEventListener("pointerup", stopTimelineDrag);
       timeline?.removeEventListener("pointercancel", stopTimelineDrag);
       timeline?.removeEventListener("scroll", syncTimelineScrollPosition);
+      field?.removeEventListener("click", closeCompactDrawer, { capture: true });
       hand?.removeEventListener("scroll", syncHandViewport);
+      handPageBack?.removeEventListener("click", pageHand);
+      handPageNext?.removeEventListener("click", pageHand);
+      handReadiness?.removeEventListener("click", locateReadyCard);
+      clearTimeout(highlightTimer);
       window.removeEventListener("resize", syncHandViewport);
       if (handViewportFrame) cancelAnimationFrame(handViewportFrame);
     },

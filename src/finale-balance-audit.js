@@ -1,9 +1,13 @@
 import { deckPresets, library, scenarioSetups } from "./data.js";
 import {
+  Ability,
   GameEngine,
   Phase,
   Timing,
-  assertValidGameState
+  applyGameEvent,
+  assertValidGameState,
+  explainActionLegality,
+  tributeCostForCard
 } from "./game-engine.js";
 import { STARTING_LP } from "./rules.js";
 
@@ -17,6 +21,8 @@ const TRIO_GOD_IDS = Object.freeze([
   "trio-star-herald"
 ]);
 const TRIO_GOD_ID_SET = new Set(TRIO_GOD_IDS);
+const [, MOON_WARDEN_ID, STAR_HERALD_ID] = TRIO_GOD_IDS;
+const SPARK_SPLIT_ID = "spark-split";
 const PRESSURE_SUPPORT_IDS = new Set([
   "trio-moon-dominion",
   "mirror-snare",
@@ -24,6 +30,284 @@ const PRESSURE_SUPPORT_IDS = new Set([
   "void-lock"
 ]);
 const DEFAULT_DRAW_CHECKPOINTS = Object.freeze([5, 6, 8, 10, 12]);
+
+export function auditAscensionStarProgress(initialState, events, { tailCardIds = new Set() } = {}) {
+  const state = new GameEngine(initialState).getState();
+  const rival = state.players[AI];
+  const turns = [];
+  const templateFor = (cardId) => state.cards[cardId]?.templateId;
+  const starIsInHand = () => rival.hand.some((id) => templateFor(id) === STAR_HERALD_ID);
+  let aiTurn = state.events.filter((event) => event.type === "TURN_STARTED" && event.playerId === AI).length;
+  let moonAiTurn = rival.monsterZone.some((id) => templateFor(id) === MOON_WARDEN_ID) ? aiTurn : null;
+  let firstStarInHand = starIsInHand() ? { aiTurn, phase: state.turn.phase, eventId: null } : null;
+  let starSummonedAiTurn = null;
+  let tailDrawn = false;
+  let firstOverlap = null;
+  let firstLegalSummon = null;
+
+  for (const event of events.slice(initialState.events.length)) {
+    // A new command starts after the preceding command's entire event batch has settled.
+    if (moonAiTurn !== null && event.type === "COMMAND_DISPATCHED" &&
+      state.turn.playerId === AI && state.turn.phase === Phase.main && !state.gameOver) {
+      if (turns.at(-1)?.aiTurn !== aiTurn) turns.push({ aiTurn, samples: [], summons: [], sparkSplitActivations: 0 });
+      const turn = turns.at(-1);
+      const sample = inspectAscensionStarSummon(state);
+      if (JSON.stringify(turn.samples.at(-1)) !== JSON.stringify(sample)) turn.samples.push(sample);
+    }
+    if (firstOverlap && !firstLegalSummon && event.type === "COMMAND_DISPATCHED" &&
+      state.turn.playerId === AI && state.turn.phase === Phase.main && !state.gameOver) {
+      const gods = distinctAscensionGodsInHand(state);
+      if (gods.size > 1) {
+        const tributeIds = ascensionTributeCandidates(state);
+        const sourceGod = [...gods].find(([, cardId]) => ascensionTributeLegality(state, cardId, tributeIds)?.ok);
+        if (sourceGod) firstLegalSummon = { aiTurn, gods: [...gods.keys()], sourceGod: sourceGod[0] };
+      }
+    }
+
+    applyGameEvent(state, event);
+    if (event.type === "TURN_STARTED" && event.playerId === AI) {
+      aiTurn += 1;
+      if (moonAiTurn !== null) turns.push({ aiTurn, samples: [], summons: [], sparkSplitActivations: 0 });
+    }
+    if (!firstStarInHand && starIsInHand()) {
+      firstStarInHand = { aiTurn, phase: state.turn.phase, eventId: event.id };
+    }
+    if (!firstOverlap) {
+      if (event.type === "CARDS_DRAWN" && event.playerId === AI && event.cardIds?.some((id) => tailCardIds.has(id))) {
+        tailDrawn = true;
+      }
+      if (tailDrawn) {
+        const gods = distinctAscensionGodsInHand(state);
+        if (gods.size > 1) firstOverlap = { aiTurn, gods: [...gods.keys()], eventId: event.id };
+      }
+    }
+    if (event.playerId !== AI) continue;
+    if (event.type === "CARD_ACTIVATED" && templateFor(event.cardId) === SPARK_SPLIT_ID && turns.at(-1)?.aiTurn === aiTurn) {
+      turns.at(-1).sparkSplitActivations += 1;
+    }
+    if (event.type !== "MONSTER_SUMMONED") continue;
+    const cardId = templateFor(event.cardId);
+    if (turns.at(-1)?.aiTurn === aiTurn && ["normal", "tribute"].includes(event.summonType)) {
+      turns.at(-1).summons.push({ cardId, type: event.summonType });
+    }
+    if (event.summonType === "tribute" && cardId === MOON_WARDEN_ID && moonAiTurn === null) moonAiTurn = aiTurn;
+    if (event.summonType === "tribute" && cardId === STAR_HERALD_ID && starSummonedAiTurn === null) {
+      starSummonedAiTurn = aiTurn;
+    }
+  }
+  return { firstStarInHand, moonAiTurn, starSummonedAiTurn, turns, lateConvergence: { firstOverlap, firstLegalSummon } };
+}
+
+function distinctAscensionGodsInHand(state) {
+  const gods = new Map();
+  for (const cardId of state.players[AI].hand) {
+    const templateId = state.cards[cardId]?.templateId;
+    if (TRIO_GOD_ID_SET.has(templateId)) gods.set(templateId, cardId);
+  }
+  return gods;
+}
+
+function ascensionTributeCandidates(state) {
+  return state.players[AI].monsterZone.filter((cardId) => !TRIO_GOD_ID_SET.has(state.cards[cardId]?.templateId));
+}
+
+function ascensionTributeLegality(state, cardId, tributeIds) {
+  const cost = tributeCostForCard(state.cards[cardId]);
+  if (tributeIds.length < cost) return null;
+  const tributeCardIds = tributeIds.slice(0, cost);
+  const index = state.players[AI].zoneSlots.monsterZone.findIndex((id) => !id || tributeCardIds.includes(id));
+  return explainActionLegality(state, { type: "SUMMON_MONSTER", playerId: AI, cardId, index, tributeCardIds });
+}
+
+function inspectAscensionStarSummon(state) {
+  const rival = state.players[AI];
+  const star = rival.hand.find((cardId) => state.cards[cardId]?.templateId === STAR_HERALD_ID);
+  const tributeIds = ascensionTributeCandidates(state);
+  const normalSummonAvailable = rival.normalSummonsUsed === 0;
+  const extraSummons = state.abilities[AI].filter(({ ability }) => ability === Ability.extraSummon)
+    .reduce((total, { uses }) => total + uses, 0);
+  const sample = {
+    starInHand: Boolean(star),
+    tributeCandidates: tributeIds.map((cardId) => state.cards[cardId].templateId),
+    normalSummonAvailable,
+    extraSummons,
+    sparkSplit: inspectAscensionSparkSplit(state)
+  };
+  if (!star) return { ...sample, status: "star-not-in-hand" };
+  const cost = tributeCostForCard(state.cards[star]);
+  if (tributeIds.length < cost) return { ...sample, status: "insufficient-tributes" };
+  if (!normalSummonAvailable && !extraSummons) return { ...sample, status: "no-summon-left" };
+
+  const legality = ascensionTributeLegality(state, star, tributeIds);
+  return legality.ok ? { ...sample, status: "legal" } : { ...sample, status: "rules-blocked", reason: legality.reason };
+}
+
+function inspectAscensionSparkSplit(state) {
+  const rival = state.players[AI];
+  const cardId = rival.hand.find((id) => state.cards[id]?.templateId === SPARK_SPLIT_ID);
+  if (!cardId) return "not-in-hand";
+  if (!rival.monsterZone.length) return "no-target";
+  const playable = rival.monsterZone.some((targetCardId) => explainActionLegality(state, {
+    type: "ACTIVATE_CARD", playerId: AI, cardId, targetCardId
+  }).ok);
+  return playable ? "legal" : "rules-blocked";
+}
+
+export function summarizeAscensionDuel(events, initialCards, { tailCardIds = new Set() } = {}) {
+  const cards = { ...initialCards };
+  const pendingTributes = new Map();
+  const deployed = new Set();
+  const deployments = [];
+  const rebuildBodiesDestroyed = [];
+  const convergenceEvents = [];
+  let aiTurns = 0;
+  let aiCardsDrawn = 0;
+  let firstTailDrawAiTurn = null;
+  let turns = 1;
+  let openingTributeBodiesDestroyed = 0;
+  let tributeBodiesDestroyed = 0;
+  let godsDestroyed = 0;
+  let aiTrapActivations = 0;
+  for (const event of events) {
+    if (event.type === "TURN_STARTED") {
+      turns += 1;
+      if (event.playerId === AI) aiTurns += 1;
+    }
+    if (event.type === "CARDS_DRAWN" && event.playerId === AI) {
+      aiCardsDrawn += event.count;
+      if (firstTailDrawAiTurn === null && event.cardIds?.some((id) => tailCardIds.has(id))) {
+        firstTailDrawAiTurn = aiTurns;
+      }
+    }
+    if (event.type === "CARD_CREATED") cards[event.cardId] = event.card;
+    if (event.type === "CARD_TRIBUTED" && event.playerId === AI) {
+      if (!pendingTributes.has(event.summonCardId)) pendingTributes.set(event.summonCardId, []);
+      pendingTributes.get(event.summonCardId).push({ kind: event.tributeKind, cardId: event.cardTemplateId });
+    }
+    if (event.type === "MONSTER_SUMMONED" && event.playerId === AI && event.summonType === "tribute") {
+      const tributes = pendingTributes.get(event.cardId) || [];
+      pendingTributes.delete(event.cardId);
+      const god = cards[event.cardId]?.templateId;
+      if (TRIO_GOD_ID_SET.has(god)) {
+        deployments.push({ god, aiTurn: aiTurns, tributes });
+        deployed.add(god);
+      }
+    }
+    if (event.type === "CARD_DESTROYED" && event.playerId === AI && cards[event.sourceCardId]?.ownerId === PLAYER) {
+      const target = cards[event.cardId];
+      if (TRIO_GOD_ID_SET.has(target?.templateId)) godsDestroyed += 1;
+      else if (target?.type === "monster" && deployed.size < TRIO_GOD_IDS.length) {
+        tributeBodiesDestroyed += 1;
+        if (aiTurns === 0) openingTributeBodiesDestroyed += 1;
+        if (deployed.has("trio-moon-warden") && !deployed.has("trio-star-herald")) {
+          rebuildBodiesDestroyed.push({ cardId: target.templateId, aiTurnsElapsed: aiTurns });
+        }
+      }
+    }
+    if (event.type === "CARD_ACTIVATED" && event.playerId === AI && event.cardType === "trap") aiTrapActivations += 1;
+    if (event.type === "TRIO_CONVERGENCE_RESOLVED" && event.playerId === AI) {
+      convergenceEvents.push({
+        aiTurn: aiTurns,
+        afterTailDraw: firstTailDrawAiTurn !== null,
+        sourceGod: cards[event.sourceCardId]?.templateId,
+        joinedGods: event.summonedCardIds.map((id) => cards[id]?.templateId)
+      });
+    }
+  }
+  const result = events.findLast((event) => event.type === "GAME_OVER_DECLARED");
+  return {
+    turns,
+    aiTurns,
+    aiCardsDrawn,
+    firstTailDrawAiTurn,
+    winner: result ? result.winnerId || "draw" : null,
+    endReason: result?.reason ?? null,
+    deployments,
+    openingTributeBodiesDestroyed,
+    tributeBodiesDestroyed,
+    rebuildBodiesDestroyed,
+    godsDestroyed,
+    aiTrapActivations,
+    convergences: convergenceEvents.length,
+    convergenceEvents
+  };
+}
+
+export function summarizeAscensionRuns(runs) {
+  const games = runs.length;
+  const wins = runs.filter(({ winner }) => winner === PLAYER).length;
+  const tributeKinds = { normal: 0, token: 0, fusion: 0 };
+  for (const run of runs) {
+    for (const { tributes } of run.deployments) {
+      for (const { kind } of tributes) tributeKinds[kind] += 1;
+    }
+  }
+  return {
+    games,
+    playerWins: wins,
+    playerWinRate: ratio(wins, games),
+    averageTurns: ratio(runs.reduce((sum, run) => sum + run.turns, 0), games),
+    gods: Object.fromEntries(TRIO_GOD_IDS.map((god) => {
+      const firstTurns = runs.map(({ deployments }) => deployments.find((entry) => entry.god === god)?.aiTurn)
+        .filter((turn) => turn !== undefined);
+      return [god, {
+        games: firstTurns.length,
+        rate: ratio(firstTurns.length, games),
+        averageFirstAiTurn: firstTurns.length ? ratio(firstTurns.reduce((sum, turn) => sum + turn, 0), firstTurns.length) : null
+      }];
+    })),
+    tributeKinds,
+    tributeBodiesDestroyed: runs.reduce((sum, run) => sum + run.tributeBodiesDestroyed, 0),
+    godsDestroyed: runs.reduce((sum, run) => sum + run.godsDestroyed, 0),
+    aiTrapActivations: runs.reduce((sum, run) => sum + run.aiTrapActivations, 0)
+  };
+}
+
+export function summarizeAscensionLateRuns(runs) {
+  const completed = runs.filter(({ winner }) => winner !== null);
+  const tailReached = runs.filter(({ firstTailDrawAiTurn }) => firstTailDrawAiTurn !== null);
+  const independentStar = runs.filter(({ deployments }) => deployments.some(({ god }) => god === STAR_HERALD_ID));
+  const starDebuts = runs.filter(({ deployments, convergenceEvents }) =>
+    deployments.some(({ god }) => god === STAR_HERALD_ID) ||
+    convergenceEvents.some(({ joinedGods }) => joinedGods.includes(STAR_HERALD_ID)));
+  return {
+    games: runs.length,
+    completedGames: completed.length,
+    averageCompletedTurns: completed.length ? ratio(completed.reduce((sum, run) => sum + run.turns, 0), completed.length) : null,
+    averageObservedTurns: runs.length ? ratio(runs.reduce((sum, run) => sum + run.turns, 0), runs.length) : null,
+    starDebuts: starDebuts.length,
+    starDebutRate: ratio(starDebuts.length, runs.length),
+    independentStarDebuts: independentStar.length,
+    reachedTail: tailReached.length,
+    tailHandOverlap: tailReached.filter(({ starProgress }) => starProgress.lateConvergence.firstOverlap).length,
+    tailLegalSummon: tailReached.filter(({ starProgress }) => starProgress.lateConvergence.firstLegalSummon).length,
+    tailConvergenceGames: tailReached.filter(({ convergenceEvents }) => convergenceEvents.some(({ afterTailDraw }) => afterTailDraw)).length,
+    preTailConvergenceGames: runs.filter(({ convergenceEvents }) => convergenceEvents.some(({ afterTailDraw }) => !afterTailDraw)).length
+  };
+}
+
+export function compareAscensionRebuildRuns(attack, hold) {
+  const firstStarTurn = (run) => run.deployments.find(({ god }) => god === "trio-star-herald")?.aiTurn ?? null;
+  const attackStarTurn = firstStarTurn(attack);
+  const holdStarTurn = firstStarTurn(hold);
+  const sameCheckpoint = Boolean(attack.rebuildCheckpoint && hold.rebuildCheckpoint &&
+    JSON.stringify(attack.rebuildCheckpoint) === JSON.stringify(hold.rebuildCheckpoint));
+  const compared = sameCheckpoint && attack.rebuildBodiesDestroyed.length > hold.rebuildBodiesDestroyed.length;
+  const exactDelay = compared && attackStarTurn !== null && holdStarTurn !== null
+    ? attackStarTurn - holdStarTurn : null;
+  const minimumDelay = compared && attack.rebuildStop === "observation-limit" &&
+    attackStarTurn === null && holdStarTurn !== null && attack.aiTurns >= holdStarTurn
+    ? attack.aiTurns + 1 - holdStarTurn : null;
+  return {
+    seed: attack.seed,
+    sameCheckpoint,
+    attackStarTurn,
+    holdStarTurn,
+    attackObservedThroughAiTurn: attack.aiTurns,
+    exactDelay,
+    minimumDelay
+  };
+}
 
 export function summarizeFinalePressureSamples(samples = []) {
   const normalizedSamples = Array.isArray(samples) ? samples.filter(Boolean) : [];

@@ -1,7 +1,7 @@
 import { applyCardArt } from "./card-art.js";
 import { buildChainHistory } from "./chain-history.js";
 import { auditLogEntries } from "./log-audit.js";
-import { appendLogEntryContent } from "./log-renderer.js";
+import { appendLogEntryContent } from "./log-renderer.js?v=20261210-portrait-record-1";
 
 export function auditIssueLabel(issue) {
   const labels = {
@@ -137,6 +137,7 @@ export function renderChainHistoryPanel({
     elements.chainHistoryCount.textContent = String(view.count);
   }
   list.hidden = !view.expanded;
+  const scrollTop = list.scrollTop;
   list.replaceChildren();
   if (!view.expanded) return;
 
@@ -144,6 +145,7 @@ export function renderChainHistoryPanel({
   view.histories.forEach((history) => {
     const entry = document.createElement("section");
     entry.className = "chain-history-entry";
+    entry.dataset.historyId = history.id;
 
     const heading = document.createElement("div");
     heading.className = "chain-history-heading";
@@ -191,7 +193,11 @@ export function renderChainHistoryPanel({
         card.type = "button";
         card.dataset.cardId = link.cardId;
         card.title = `查看 ${link.name} 详情`;
-        card.addEventListener("click", () => onCardClick(link.cardId));
+        card.addEventListener("click", () => onCardClick(link.cardId, {
+          returnToRecord: () => list.querySelector(
+            `[data-history-id="${CSS.escape(history.id)}"] [data-chain-index="${link.chainIndex}"] button`
+          ) || toggle
+        }));
       }
       const status = document.createElement("span");
       status.className = `chain-history-status ${link.status}`;
@@ -208,6 +214,7 @@ export function renderChainHistoryPanel({
     fragment.appendChild(entry);
   });
   list.appendChild(fragment);
+  list.scrollTop = scrollTop;
 }
 
 export function renderTimelinePanel({
@@ -285,7 +292,13 @@ export function renderTimelinePanel({
       root: text,
       entry,
       findCard: findTimelineCard,
-      onCardClick,
+      onCardClick: (cardId, button) => {
+        const linkIndex = [...text.querySelectorAll(".timeline-card-link")].indexOf(button);
+        onCardClick(cardId, {
+          returnToRecord: () => root.querySelector(`[data-timeline-step="${entry.step}"]`)
+            ?.querySelectorAll(".timeline-card-link")[linkIndex] || root
+        });
+      },
       buttonClassName: "log-card-link timeline-card-link"
     });
     fragment.appendChild(item);

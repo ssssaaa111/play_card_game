@@ -166,14 +166,21 @@ export function trapResponsePreviewText(trap, { owner = null, context = {} } = {
   return `发动后会把攻击改为你的${monsterText(redirectTarget)}。${warning}`;
 }
 
-export function trapActivationText(trap, eventName, { owner = null, rival = null, context = {} } = {}) {
-  const eventText = eventName === "attack"
-    ? attackEventText({ owner, rival, context })
-    : eventName === "direct"
-      ? attackEventText({ owner, rival, context })
-      : eventName === "chain"
-        ? `对手发动了陷阱${context.sourceTrap?.name ? `「${context.sourceTrap.name}」` : ""}`
-        : `对手召唤了 ${monsterText(context.summoned)}`;
-  const preview = trapResponsePreviewText(trap, { owner, context });
+export function trapResponseEventText(eventName, { owner = null, rival = null, context = {} } = {}, { compact = false } = {}) {
+  if (eventName === "attack" || eventName === "direct") {
+    if (!compact) return attackEventText({ owner, rival, context });
+    const attacker = rival?.field?.[context.attackerIndex];
+    const target = context.targetIndex >= 0 ? owner?.field?.[context.targetIndex] : null;
+    return `${attacker?.name || "对手怪兽"} → ${target?.name || "我方玩家"}`;
+  }
+  if (eventName === "chain") {
+    return `对手发动了陷阱${context.sourceTrap?.name ? `「${context.sourceTrap.name}」` : ""}`;
+  }
+  return `对手召唤了 ${compact ? context.summoned?.name || "怪兽" : monsterText(context.summoned)}`;
+}
+
+export function trapActivationText(trap, eventName, details = {}) {
+  const eventText = trapResponseEventText(eventName, details);
+  const preview = trapResponsePreviewText(trap, details);
   return `${eventText}。${preview ? `${preview} ` : ""}是否连锁发动「${trap.name}」？${trap.text}`;
 }

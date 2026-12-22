@@ -93,7 +93,7 @@ test("online duel page keeps its room, board, and action mounts wired", () => {
   assert.match(app, /hand-renderer\.js\?v=[^"\s]+/);
   assert.match(app, /field-renderer\.js\?v=[^"\s]+/);
   assert.match(app, /online-duel-ui\.js\?v=[^"]+/);
-  assert.match(app, /trap-response-renderer\.js\?v=20261117-response-takeover-1/);
+  assert.match(app, /trap-response-renderer\.js\?v=[^"\s]+/);
   assert.doesNotMatch(app, /from "\.\/online-duel-ui\.js"/);
   assert.match(html, /id="lobbyPanel"/);
   assert.match(html, /id="authPanel"/);
@@ -406,10 +406,11 @@ test("app exposes manual turn control buttons", () => {
   assert.match(app, /els\.handCancelBtn\.addEventListener\("click", cancelSelectedHandAction\)/);
   assert.match(app, /els\.choiceConfirmBtn\.addEventListener\("click"/);
   assert.match(app, /els\.choiceCancelBtn\.addEventListener\("click", cancelSelectedHandAction\)/);
-  assert.match(app, /from '\.\/control-renderer\.js'/);
+  assert.match(app, /from '\.\/control-renderer\.js(?:\?v=[^'\s]+)?'/);
   assert.match(app, /renderDuelControls\(els, buildDuelControlsView\(\{/);
-  assert.match(controls, /disabled: !canUseTurnControls \|\| selectionBlocksTurn \|\| !actions\.attack/);
-  assert.match(controls, /disabled: !canUseTurnControls \|\| selectionBlocksTurn/);
+  assert.match(controls, /const turnControlsDisabled = !canUseTurnControls \|\| hasPendingSelection/);
+  assert.match(controls, /disabled: turnControlsDisabled \|\| !actions\.attack/);
+  assert.match(controls, /disabled: turnControlsDisabled,/);
   assert.match(app, /els\.skipAttackBtn\.addEventListener\("click", skipPlayerAttack\)/);
   assert.match(app, /els\.endTurnBtn\.addEventListener\("click", manualEndPlayerTurn\)/);
 });
@@ -698,7 +699,7 @@ test("app uses extracted log audit module", () => {
   const timelineRenderer = readProjectFile("src/timeline-renderer.js");
   const css = readProjectFile("styles.css");
 
-  assert.match(app, /from '\.\/timeline-renderer\.js'/);
+  assert.match(app, /from '\.\/timeline-renderer\.js(?:\?v=[^'\s]+)?'/);
   assert.match(timelineRenderer, /from "\.\/log-audit\.js"/);
   assert.match(app, /timelineAudit: document\.querySelector\("#timelineAudit"\)/);
   assert.match(timelineRenderer, /auditLogEntries\(timeline\)/);
@@ -853,7 +854,7 @@ test("browser smoke runner covers key click regressions", () => {
   assert.match(app, /fusionResultChoices: document\.querySelector\("#fusionResultChoices"\)/);
   assert.match(app, /fusionPreviewDetail: document\.querySelector\("#fusionPreviewDetail"\)/);
   assert.match(app, /chainStack: document\.querySelector\("#chainStack"\)/);
-  assert.match(app, /from '\.\/trap-response-renderer\.js'/);
+  assert.match(app, /from '\.\/trap-response-renderer\.js\?v=[^'\s]+'/);
   assert.match(trapResponseRenderer, /from "\.\/chain-view\.js\?v=20261102-multi-chain-1"/);
   assert.match(app, /from '\.\/setup-renderer\.js'/);
   assert.match(app, /renderSetupPanel\(document, els, \{/);
@@ -1086,7 +1087,7 @@ test("browser smoke runner covers key click regressions", () => {
   assert.match(smoke, /setSmokeStatus\("passed", "chain-trap-choice"\)/);
   assert.match(smoke, /setSmokeStatus\("passed", "chain-attack-reentry"\)/);
   assert.match(smoke, /setSmokeStatus\("passed", "game-over-event"\)/);
-  assert.match(smoke, /setSmokeStatus\("passed", "chain-weaken-resolution"\)/);
+  assert.match(smoke, /async function runChainWeakenResolutionSmoke\(ctx,[\s\S]*?"chain-weaken-resolution"[\s\S]*?setSmokeStatus\("passed", smokeName\)/);
   assert.match(smoke, /setSmokeStatus\("passed", "ai-counter-chain"\)/);
   assert.match(smoke, /setSmokeStatus\("passed", "player-counter-chain"\)/);
   assert.match(smoke, /async function runResponseWindowResumeBasicSmoke\(ctx\)[\s\S]*?setSmokeStatus\("passed", smokeName\);\r?\n}/);
@@ -1320,7 +1321,7 @@ test("app delegates scenario setup to extracted state builder", () => {
 test("app uses extracted view model text", () => {
   const app = readProjectFile("src/app.js");
 
-  assert.match(app, /from '\.\/view-model\.js'/);
+  assert.match(app, /from '\.\/view-model\.js(?:\?v=[^'\s]+)?'/);
   assert.match(app, /duelHintView\(\{/);
   assert.match(app, /describeHandAction\(card, \{/);
 });
@@ -1376,7 +1377,7 @@ test("app uses extracted trap metadata", () => {
   const trapEnd = app.indexOf("async function attack", trapStart);
   const resolveTrapCardSource = app.slice(trapStart, trapEnd);
 
-  assert.match(app, /from '\.\/traps\.js'/);
+  assert.match(app, /from '\.\/traps\.js(?:\?v=[^'\s]+)?'/);
   assert.match(app, /dispatchActivateTrapFromUiState/);
   assert.match(app, /canDispatchTrapFromUiState/);
   assert.match(app, /activationText: trapActivationText/);

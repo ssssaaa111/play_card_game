@@ -1,4 +1,5 @@
 import { createCardElement } from "./card-renderer.js";
+import { createLiveBattleVfx } from "./live-battle-vfx.js";
 import { renderHandCards } from "./hand-renderer.js?v=20261125-landscape-hand-1";
 import { renderMonsterZones, renderSupportZones } from "./field-renderer.js?v=20261111-monster-status-1";
 import { buildDuelControlsView } from "./control-renderer.js";
@@ -9,14 +10,14 @@ import { createAudioController, createAudioSettings } from "./audio.js";
 import { createAnimationController } from "./animation.js";
 import { buildLifeDisplay } from "./life-display.js";
 import { createPhaseStageController, phaseStageCue } from "./phase-stage.js";
-import { renderTrapResponsePanel, buildTrapResponseView } from "./trap-response-renderer.js?v=20261117-response-takeover-1";
+import { renderTrapResponsePanel, buildTrapResponseView } from "./trap-response-renderer.js?v=20261202-chain-order-1";
 import { selectTrapResponse } from "./response-state.js";
 import { trapActivationText, trapResponsePreviewText } from "./traps.js?v=20261118-response-summary-1";
 import { reconcileHandOrder, shiftHandCard, insertHandCard, sortHandCardsByType } from "./hand-order.js";
 import { monsterAssets } from "./data.js";
 import { OnlineDuelClient } from "./online-duel-client.js?v=20261114-network-recovery-1";
 import { installOnlineLifecycle } from "./online-lifecycle.js?v=20261114-network-recovery-1";
-import { installPublicReport } from "./public-report.js?v=20261114-network-recovery-1";
+import { installPublicReport } from "./public-report.js?v=20261203-export-retry-1";
 import { readCustomDecks } from "./custom-decks.js";
 import { normalizeOnlineDeckChoice, onlineDeckOptions } from "./online-decks.js?v=20261107-online-decks-1";
 import { OnlineAuthClient } from "./online-auth-client.js?v=20261114-network-recovery-1";
@@ -70,6 +71,7 @@ let responseCountdownInterval = null;
 let turnCountdownInterval = null;
 let connectionCountdownInterval = null;
 let pendingActionCue = null;
+let deferredArrival = null;
 let lastFieldPositions = new Map();
 let cueCleanupTimer = null;
 let actionStageTimer = null;
@@ -150,6 +152,7 @@ const runCommand = createOnlineActionRunner((pending, context) => {
   render(client.view);
 });
 const assetForCard = (card) => monsterAssets[card.id] || "";
+const arrivalVfx = createLiveBattleVfx({ root: elements.effectLayer, assetForCard });
 function escapeHtml(value) {
   return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
@@ -293,6 +296,7 @@ function syncRoomUrl(roomCode) {
   if (url.searchParams.get("room") === roomCode) return;
   url.searchParams.set("room", roomCode);
   window.history.replaceState(null, "", url);
+  if (window.frameElement?.id === "phoneTable") window.parent.history.replaceState(null, "", url);
 }
 function storedSession() {
   const key = roomStorageKey();
@@ -313,6 +317,7 @@ function renderAccountState() {
   elements.accountName.textContent = currentAccount ? `@${currentAccount.handle}` : "";
   elements.accountHandle.textContent = currentAccount ? `@${currentAccount.handle}` : "";
   elements.accountBadge.title = currentAccount ? `${currentAccount.displayName} · @${currentAccount.handle}` : "";
+  elements.playerName.readOnly = !currentAccount?.guest;
   elements.playerName.value = currentAccount?.displayName || "决斗者";
   if (!signedIn) {
     publicReport.close();
@@ -419,6 +424,7 @@ async function logoutAccount() {
   const url = new URL(window.location.href);
   url.searchParams.delete("room");
   window.history.replaceState(null, "", url);
+  if (window.frameElement?.id === "phoneTable") window.parent.history.replaceState(null, "", url);
   intentionalDisconnect = false;
   authPending = false;
   elements.logoutButton.disabled = false;
@@ -500,6 +506,7 @@ function syncActionReceipt(view) {
   const newestId = events.reduce((max, event) => Math.max(max, Number(event.id) || 0), 0);
   if (observedReceiptRoomCode !== view.roomCode || newestId < lastObservedEventId) {
     observedReceiptRoomCode = view.roomCode;
+    deferredArrival = null;
     lastObservedEventId = newestId;
     clearActionReceipt();
     pendingAttackFocus = null;
@@ -578,6 +585,7 @@ function pulseActionAnchor(anchor, kind) {
 }
 
 function clearActionStage({ clearQueue = true } = {}) {
+  arrivalVfx.reset();
   if (actionStageTimer) window.clearTimeout(actionStageTimer);
   actionStageTimer = null;
   actionStageCurrentKey = null;
@@ -690,8 +698,20 @@ function showActionStage(view, cue, model) {
   elements.actionStage.hidden = false;
   document.body.dataset.onlineActionStage = "true";
   actionStageCurrentKey = `${model.id}:${model.kind}`;
-  actionStageTimer = window.setTimeout(finishActionStage, model.duration);
-  playActionVfx(view, cue);
+  const arrival = playActionVfx(view, cue);
+  if (arrival) {
+    // Allow the artwork to arrive before timing out the clip, without holding up a response.
+    const timer = window.setTimeout(finishActionStage, 4300);
+    actionStageTimer = timer;
+    arrival.then(({ played }) => {
+      if (actionStageTimer !== timer) return;
+      if (played) finishActionStage();
+      else {
+        window.clearTimeout(timer);
+        actionStageTimer = window.setTimeout(finishActionStage, 1050);
+      }
+    });
+  } else actionStageTimer = window.setTimeout(finishActionStage, model.duration);
 }
 
 function playActionStage(view, cue) {
@@ -830,6 +850,7 @@ function hideRecoveryBrief({ focus = false } = {}) {
 }
 
 function rebaseRecoveredView(view) {
+  deferredArrival = null;
   const newestId = (view?.recentEvents || []).reduce((max, event) => Math.max(max, Number(event.id) || 0), 0);
   observedReceiptRoomCode = view?.roomCode || null;
   lastObservedEventId = newestId;
@@ -976,7 +997,10 @@ function playActionVfx(view, cue) {
   } else if (cue.kind === "summon") {
     const anchor = cardAnchor(view, cue.cardId, cue.actor);
     pulseActionAnchor(anchor, "summon");
-    if (cue.label === "王牌降临") animationController.playEpicAction(cue.label, "draw", 1050);
+    if (cue.label === "王牌降临") {
+      const card = onlineDisplayCard(onlineCard(view, cue.cardId));
+      if (card && !card.hidden) return arrivalVfx.playSummon(card, cue.actor);
+    }
   } else if (["spell", "trap", "effect"].includes(cue.kind)) {
     const card = onlineCard(view, cue.cardId);
     pulseActionAnchor(cardAnchor(view, cue.cardId, cue.actor), cue.kind);
@@ -1005,18 +1029,22 @@ function playActionVfx(view, cue) {
 function playPendingActionCue(view) {
   const cue = pendingActionCue;
   pendingActionCue = null;
-  if (!cue || !elements.effectLayer || view.machine?.responseWindow) {
+  if (!elements.effectLayer || view.machine?.responseWindow) {
+    if (cue?.kind === "summon" && cue.label === "王牌降临") deferredArrival = cue;
     captureFieldPositions(view);
     return;
   }
 
-  if (cue.kind === "chain") {
-    playChainResolutionStage(view, cue);
-    captureFieldPositions(view);
-    return;
+  // Chain playback clears the queue, so enqueue a surviving summon only after it starts.
+  if (cue?.kind === "chain") playChainResolutionStage(view, cue);
+  if (deferredArrival) {
+    const arrival = deferredArrival;
+    deferredArrival = null;
+    if (!view.gameOver && cardFieldIndex(view, arrival.cardId, arrival.actor) >= 0) {
+      playActionStage(view, arrival);
+    }
   }
-
-  playActionStage(view, cue);
+  if (cue && cue.kind !== "chain") playActionStage(view, cue);
   captureFieldPositions(view);
 }
 
@@ -2064,6 +2092,10 @@ function renderPendingCommand(view) {
   }
 }
 
+function focusResultAction() {
+  (elements.resultRematch.disabled ? elements.resultReview : elements.resultRematch).focus({ preventScroll: true });
+}
+
 function renderGameResult(view) {
   const result = onlineGameResultView(view);
   if (!result) {
@@ -2094,8 +2126,10 @@ function renderGameResult(view) {
   elements.resultRematch.hidden = false;
   elements.resultRematch.disabled = rematchPending || rematch?.disabled || transportState !== "connected";
   elements.resultRematch.textContent = rematchPending ? "正在确认…" : rematch?.label || "再来一局";
-  elements.resultRematchStatus.textContent = rematchError || rematch?.status || "双方确认后可在当前房间再来一局。";
+  elements.resultRematchStatus.textContent = rematchError || (rematchPending ? "正在向对手发送再战请求…" : rematch?.status || "双方确认后可在当前房间再来一局。");
   elements.resultRematchStatus.dataset.state = rematchError ? "error" : rematchPending ? "ready" : rematch?.selfReady ? "waiting" : rematch?.rivalReady ? "ready" : "idle";
+  if (elements.onlineResult.open && elements.resultRematch.disabled &&
+    (document.activeElement === elements.resultRematch || document.activeElement === document.body)) focusResultAction();
   if (elements.onlineForfeit.open) elements.onlineForfeit.close();
   elements.duelHint.textContent = presentationPending() ? "战斗结算中" : `${result.title} · ${result.summary}`;
   elements.duelHint.dataset.kind = "status";
@@ -2116,7 +2150,7 @@ function renderGameResult(view) {
     publicReport.close();
     setEventLogOpen(false);
     elements.onlineResult.showModal();
-    elements.resultRematch.focus({ preventScroll: true });
+    focusResultAction();
   };
   resultRevealTimer = window.setTimeout(revealResult, 1050);
 }
@@ -2125,7 +2159,7 @@ function openOnlineResult() {
   if (!client.view?.gameOver || resultRevealTimer) return;
   closeInspector();
   if (!elements.onlineResult.open) elements.onlineResult.showModal();
-  elements.resultRematch.focus({ preventScroll: true });
+  focusResultAction();
 }
 
 function reviewFinalBoard() {
@@ -2137,10 +2171,7 @@ async function requestOnlineRematch() {
   if (rematchPending || !client.view?.gameOver || transportState !== "connected") return;
   rematchPending = true;
   rematchError = "";
-  elements.resultRematch.disabled = true;
-  elements.resultRematch.textContent = "正在确认…";
-  elements.resultRematchStatus.dataset.state = "ready";
-  elements.resultRematchStatus.textContent = "正在向对手发送再战请求…";
+  renderGameResult(client.view);
   try {
     await client.requestRematch();
   } catch (error) {
@@ -2165,7 +2196,8 @@ async function returnToOnlineLobby() {
   client.disconnect();
   const url = new URL(window.location.href);
   url.searchParams.delete("room");
-  window.location.assign(url.toString());
+  const host = window.frameElement?.id === "phoneTable" ? window.parent : window;
+  host.location.assign(url.toString());
 }
 
 function openForfeitDialog() {
@@ -2382,6 +2414,10 @@ function renderEvents(view) {
 
 function render(view) {
   if (!view) return;
+  if (currentAccount?.guest) {
+    elements.logoutButton.hidden = view.status !== "waiting";
+    elements.logoutButton.textContent = "离开房间";
+  }
   const restoring = recoveryResumePending;
   if (restoring) {
     recoveryResumePending = false;
@@ -2490,7 +2526,13 @@ installOnlineLifecycle({ client, document, window,
 elements.authLoginTab.addEventListener("click", () => setAuthMode("login"));
 elements.authRegisterTab.addEventListener("click", () => setAuthMode("register"));
 elements.authForm.addEventListener("submit", submitAuth);
-elements.logoutButton.addEventListener("click", () => { void logoutAccount(); });
+elements.logoutButton.addEventListener("click", () => {
+  if (currentAccount?.guest) {
+    if (client.view?.status === "waiting") void returnToOnlineLobby();
+    return;
+  }
+  void logoutAccount();
+});
 for (const [id, join] of [["createRoom", false], ["joinRoom", true]]) elements[id].addEventListener("click", async () => {
   try {
     setError();
