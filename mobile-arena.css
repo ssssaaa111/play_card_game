@@ -295,3 +295,95 @@
     }
   }
 }
+
+/* Keep monster actions between the rows, leaving both sets of targets tappable. */
+@media (orientation:landscape) and (pointer:coarse) and (max-height:540px) and (min-width:480px) and (max-width:1040px) {
+  body[data-duel-phase]:not([data-duel-phase="setup"]) #app {
+    --edge:clamp(106px,15vw,136px);
+    --key-fill:linear-gradient(#213e51,#102437);
+    --key-stroke:#527488;
+    & :is(.utility-toggle,.workspace-tabs button,#skipAttackBtn,#expandHand,#choiceActions .btn,#fieldActionBar .field-action-btn) {
+      border-radius:12px; border:1px solid var(--key-stroke); background:var(--key-fill);
+      color:#dcf4ff; box-shadow:inset 0 1px #ffffff17,0 2px 3px #0004;
+      touch-action:manipulation;
+    }
+    & :is(.btn,.field-action-btn,#expandHand,.workspace-tabs button):enabled:active { filter:brightness(1.35); }
+    & #choiceActions #choiceConfirmBtn:enabled, & #endTurnBtn:enabled {
+      background:linear-gradient(135deg,#fff1bf,#f5ba5f); color:#281803;
+      border:1px solid #ffe2a3; box-shadow:inset 0 1px #fff9,0 2px #995b21;
+      border-radius:14px 5px; font-weight:800;
+    }
+    & #choiceActions #choiceCancelBtn { background:#101c2d; color:#bfcede; }
+    &:has(#mobileCommands[data-mode=turn],#fieldActionBar:not([hidden])):not(:has(#mobileCommands[data-mode=waiting])) {
+      --rail:var(--edge); --controls:calc(var(--edge) - 10px);
+      grid-template-columns:minmax(0,1fr) var(--rail);
+      & #mobileCommands { display:contents; }
+      & #mobileCommandTitle { display:none; }
+      & .header-utility { right:6px; top:6px; width:34px; }
+      & .utility-toggle { width:34px; height:38px; font-size:12px; }
+      & #mobileCommands #expandHand {
+        position:fixed; right:44px; top:6px; margin:0; width:calc(var(--edge) - 48px);
+        height:38px; min-height:0; padding:0; font-size:12px; line-height:15px;
+      }
+      & #expandHand::after { content:none; }
+      &:has(#mobileCommands[data-mode=turn]) .hand-panel .hand-title {
+        display:flex; align-items:center; justify-content:center; right:6px; top:49px;
+        height:36px; gap:1px; width:var(--controls);
+      }
+      & .hand-title-copy { display:none; }
+      & #handReadiness { display:flex; flex:1; min-width:0; padding:0; align-items:center; justify-content:center; }
+      & #handReadyLabel { font-size:10px; white-space:normal; line-height:12px; }
+      & .hand-page:not([hidden]) { display:block; min-width:28px; width:28px; height:34px; padding:0; }
+      & .hand-panel .hand-title:has(.hand-page:not([hidden])) #handReadiness { flex-direction:column; }
+      & .hand-panel .hand-title:has(.hand-page:not([hidden])) #handReadyLabel { white-space:nowrap; }
+      & .actions { right:6px; top:calc(86px + max(0px,(100dvh - var(--dock) - 240px) / 2)); gap:6px; }
+      & #endTurnBtn:enabled { height:clamp(44px,14dvh,60px); font-size:15px; letter-spacing:1px; }
+      & #skipAttackBtn:enabled { height:36px; min-height:0; }
+      & .workspace-tabs { right:6px; bottom:calc(var(--dock) + 7px); gap:4px; }
+      & .workspace-tabs button { font-size:12px; }
+      & .workspace-tab-badge { display:none; }
+    }
+    &:has(#fieldActionBar:not([hidden])) {
+      & .hand-panel .hand-title, & .hand-panel .hand-title > * { display:none; }
+      & #duelField .slot.empty { pointer-events:none; }
+      & #duelField { grid-template-rows:minmax(0,1fr) var(--enemy-support) 46px var(--own-support) minmax(0,1fr); }
+      & #duelHint {
+        position:fixed; inset:56px 6px auto auto; white-space:normal; width:calc(var(--edge) - 12px);
+        display:block; height:auto; max-height:calc(100dvh - var(--dock) - 75px); overflow:hidden;
+        font-size:12px; line-height:19px; padding:6px; transform:none; border:0; background:none; text-wrap:balance;
+      }
+      & #handCommand > #fieldActionBar:not([hidden]) {
+        position:fixed; inset:var(--menu-top,40%) auto auto var(--menu-left,8px); transform:none;
+        display:flex; align-items:center; justify-content:center; gap:5px; padding:2px;
+        width:max-content; min-width:0; max-width:calc(100vw - var(--edge) - 40px);
+        height:46px; min-height:0; max-height:none; overflow:visible; z-index:15;
+        border:1px solid #557589; border-radius:14px; background:#07131ff5;
+        box-shadow:0 3px 12px #020915aa;
+      }
+      & #fieldActionBar .field-action-context { display:none; }
+      & #handCommand #fieldActionBar .field-action-btn {
+        flex:0 0 auto; height:40px; min-height:0; min-width:54px; width:auto; padding:0 9px;
+        font:bold 13px system-ui; gap:3px; border-radius:10px;
+      }
+      & #fieldActionBar .field-action-icon { display:none; }
+      & #handCommand #fieldActionBar #fieldAttackBtn:enabled {
+        background:linear-gradient(135deg,#ffb689,#ff7563); color:#301210; border-color:#ffc2a0;
+      }
+      & #handCommand #fieldActionBar #fieldModeBtn:enabled {
+        background:#174347; color:#acfff0; border-color:#418680;
+      }
+      & #handCommand #fieldActionBar #fieldCancelBtn { background:#111c29; color:#c6d9e8; border-color:#34495c; }
+      & #fieldActionBar[data-attack-confirmation=true] #fieldBattlePreview {
+        flex:1; min-width:0; width:clamp(130px,26vw,182px); height:40px; min-height:0;
+        padding:2px 5px; margin:0; gap:0; border:none; background:none; box-shadow:none;
+      }
+      & #fieldBattlePreview .battle-preview-title { font-size:11px; line-height:15px; }
+      & #fieldBattlePreview .battle-preview-damage { font-size:13px; line-height:18px; }
+      & #handCommand #fieldActionBar #fieldBattlePreview[data-preview-mode=intent] {
+        display:flex; align-items:center; justify-content:center; text-align:center;
+      }
+      & #fieldBattlePreview[data-preview-mode=intent] .battle-preview-title { display:none; }
+      & #fieldBattlePreview[data-preview-mode=intent] .battle-preview-damage { font-size:12px; text-wrap:balance; }
+    }
+  }
+}

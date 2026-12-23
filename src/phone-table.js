@@ -60,6 +60,7 @@ function installArenaMenu() {
   }
   compact.addEventListener("change", sync);
   sync();
+  installMonsterMenu(compact);
   const toggle = document.querySelector("#expandHand");
   if (!toggle) return;
   const commands = toggle.parentElement;
@@ -77,6 +78,34 @@ function installArenaMenu() {
   new MutationObserver(() => {
     if (commands.dataset.mode !== "turn") setExpanded(false);
   }).observe(commands, { attributes:true, attributeFilter:["data-mode"] });
+}
+
+function installMonsterMenu(compact) {
+  const bar = document.querySelector("#fieldActionBar");
+  const field = document.querySelector("#duelField");
+  const lane = field.querySelector(".center-line");
+  const panel = document.querySelector("#aiPanel");
+  // Use the inner viewport's coordinates, including on rotated phones.
+  function position() {
+    if (!compact.matches || bar.hidden) return;
+    const anchor = field.querySelector("#aiField .slot.attack-target-chosen")
+      || (panel.classList.contains("attack-target-chosen") && panel)
+      || field.querySelector("#playerField .card.selected");
+    const bounds = field.getBoundingClientRect();
+    const target = (anchor || field).getBoundingClientRect();
+    const row = lane.getBoundingClientRect();
+    const left = Math.max(bounds.left, Math.min(bounds.right - bar.offsetWidth,
+      target.left + (target.width - bar.offsetWidth) / 2));
+    bar.style.setProperty("--menu-left", left + "px");
+    bar.style.setProperty("--menu-top", (row.top + (row.height - bar.offsetHeight) / 2) + "px");
+  }
+  const resize = new ResizeObserver(position);
+  for (const node of [field, lane, bar]) resize.observe(node);
+  const changes = new MutationObserver(position);
+  changes.observe(field, { childList:true, subtree:true, attributes:true, attributeFilter:["class"] });
+  changes.observe(bar, { attributes:true, attributeFilter:["hidden","data-attack-confirmation"] });
+  changes.observe(panel, { attributes:true, attributeFilter:["class"] });
+  window.addEventListener("resize", position);
 }
 
 function installTableRotation(frame) {

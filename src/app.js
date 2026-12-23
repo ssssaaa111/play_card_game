@@ -360,6 +360,7 @@ let chainHistoryExpanded = false;
 let cardDetailReturn = null;
 const directActivationTracker = createDirectActivationTracker();
 const shortLandscapeViewport = window.matchMedia("(orientation: landscape) and (max-height: 520px) and (max-width: 1040px)");
+const touchArena = window.matchMedia("(orientation: landscape) and (pointer: coarse) and (min-width: 480px) and (max-width: 1040px) and (max-height: 540px)");
 const combatHudDamageStage = createCombatHudDamageStage();
 
 const els = {
@@ -2581,7 +2582,7 @@ async function quickAttackOnlyTarget(attackerIndex) {
   clearBattlePreview();
   showDetail(attacker);
   const targets = projectBattleFromUiState(state, "player", { attackerIndex }).attackActions;
-  if (targets.length > 1 || (shortLandscapeViewport.matches && targets.length === 1)) {
+  if (targets.length > 1 || ((shortLandscapeViewport.matches || touchArena.matches) && targets.length === 1)) {
     prepareSelectedMonsterAttack();
     return false;
   }
@@ -2967,7 +2968,7 @@ async function handleAiPanelAttack() {
 }
 
 async function handleAttackTarget(targetIndex) {
-  if (hasAttackConfirmation() || shortLandscapeViewport.matches) {
+  if (hasAttackConfirmation() || shortLandscapeViewport.matches || touchArena.matches) {
     const projection = projectBattleFromUiState(state, "player", { attackerIndex: state.selected.index });
     if (!projection.attackActions.some((action) => action.targetIndex === targetIndex)) {
       cue("请选择高亮的攻击目标。");
@@ -2976,6 +2977,9 @@ async function handleAttackTarget(targetIndex) {
     }
     const focusedSlot = document.activeElement?.closest("#aiField .attack-target")?.dataset.index;
     if (hasAttackConfirmation()) {
+      if (touchArena.matches && state.attackPreviewTargetIndex === targetIndex) {
+        return executeSelectedAttack(targetIndex);
+      }
       state.attackPreviewTargetIndex = targetIndex;
       render();
       resetPlayerIdleCountdown();
@@ -4906,7 +4910,7 @@ function prepareSelectedMonsterAttack({ targetIndex = null } = {}) {
   const projection = projectBattleFromUiState(state, "player", { attackerIndex });
   clearBattlePreview();
   state.attackIntentIndex = attackerIndex;
-  state.attackRequiresConfirmation = shortLandscapeViewport.matches;
+  state.attackRequiresConfirmation = shortLandscapeViewport.matches || touchArena.matches;
   if (state.attackRequiresConfirmation) {
     state.attackPreviewTargetIndex = targetIndex ?? (projection.attackActions.length === 1 ? projection.attackActions[0].targetIndex : null);
   }
@@ -4918,7 +4922,7 @@ function prepareSelectedMonsterAttack({ targetIndex = null } = {}) {
       ? "点击高亮的敌方怪兽，或点击对手头像直接攻击。"
       : "点击对手头像确认直接攻击。"
     : "点击高亮的敌方怪兽确认攻击目标。";
-  if (!shortLandscapeViewport.matches || !state.attackRequiresConfirmation) {
+  if (!state.attackRequiresConfirmation) {
     cue(`${attacker.name} 已准备攻击。${targetHint}`);
   }
   render();
@@ -5991,6 +5995,9 @@ function currentMonsterSelectionHint() {
       : `已选择「${card.name}」：${attackReadiness.reason || modeReadiness.reason || "请选择下一步行动。"}`;
   }
   if (hasAttackConfirmation()) {
+    if (touchArena.matches && Number.isInteger(state.attackPreviewTargetIndex)) {
+      return "再点目标确认攻击";
+    }
     if (shortLandscapeViewport.matches) {
       return Number.isInteger(state.attackPreviewTargetIndex)
         ? "确认攻击或更换目标"
@@ -6001,6 +6008,7 @@ function currentMonsterSelectionHint() {
       : "点选高亮目标查看预计伤害。";
   }
   if (!hasSelectedAttackIntent()) {
+    if (touchArena.matches) return "点目标预览伤害";
     if (shortLandscapeViewport.matches) return "点“攻击”或高亮目标预览伤害";
     return `已选择「${card.name}」：点“攻击”进入选目标模式，也可直接点红色目标快捷攻击，或切换表示。`;
   }
