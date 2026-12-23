@@ -120,7 +120,7 @@ export function createAudioController({ getSettings, setSettings, announce, onVo
     return audio.ctx;
   }
 
-  function tone(freq, start, duration, type = "sine", gain = 0.18, endGain = 0.001) {
+  function tone(freq, start, duration, type = "sine", gain = 0.18, endGain = 0.001, attack = 0.018) {
     const ctx = ensureAudio();
     if (!ctx) return;
     const osc = ctx.createOscillator();
@@ -128,7 +128,7 @@ export function createAudioController({ getSettings, setSettings, announce, onVo
     osc.type = type;
     osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
     vol.gain.setValueAtTime(0.001, ctx.currentTime + start);
-    vol.gain.exponentialRampToValueAtTime(gain, ctx.currentTime + start + 0.018);
+    vol.gain.exponentialRampToValueAtTime(gain, ctx.currentTime + start + attack);
     vol.gain.exponentialRampToValueAtTime(endGain, ctx.currentTime + start + duration);
     osc.connect(vol);
     vol.connect(audio.master);
@@ -209,9 +209,19 @@ export function createAudioController({ getSettings, setSettings, announce, onVo
     if (!readSettings().soundOn) return;
     if (name === "lp-up" || name === "lp-down") {
       const up = name === "lp-up";
-      const frequency = (up ? 523.25 : 880) * 2 ** (progress * (up ? 1 : -1));
-      tone(frequency, 0, progress === 1 ? 0.16 : 0.057, "triangle", 0.095);
-      if (progress === 1) tone(frequency * 1.5, 0, 0.14, "sine", 0.045);
+      const last = progress === 1;
+      const scale = up ? [0, 2, 4, 7, 9, 12, 14, 16] : [12, 10, 9, 7, 5, 4, 2, 0];
+      const frequency = (up ? 523.25 : 659.25) * 2 ** (scale[Math.round(progress * 7)] / 12);
+      if (up) {
+        tone(frequency, 0, last ? 0.62 : 0.32, "sine", 0.17);
+        tone(frequency * 1.5, 0.024, 0.27, "sine", 0.064);
+        if (last) tone(frequency / 2, 0, 0.65, "triangle", 0.12);
+      } else {
+        // A short metallic strike above a longer, pitched bell body.
+        tone(frequency, 0, last ? 0.59 : 0.34, "sine", 0.22, 0.001, 0.003);
+        tone(frequency * 2.06, 0, last ? 0.43 : 0.24, "sine", 0.105, 0.001, 0.002);
+        tone(frequency / 2, 0, last ? 0.49 : 0.13, "triangle", last ? 0.17 : 0.075, 0.001, 0.005);
+      }
       return;
     }
     if (name === "draw") {

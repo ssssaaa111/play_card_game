@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createLifeCounter } from "../src/life-counter.js";
+import { createLifeCounter, lifeRhythm } from "../src/life-counter.js";
 import { createAudioController } from "../src/audio.js";
 
 test("LP feedback responds to changes, ignores redraws and resets on restart", t => {
@@ -20,18 +20,25 @@ test("LP feedback responds to changes, ignores redraws and resets on restart", t
   const update = createLifeCounter(label, (name, progress) => sounds.push([name,progress]), motion);
   update(4000, 1, true);
   assert.equal(sounds.length,0);
+  const start = performance.now();
   update(3100, 1, true);
   assert.equal(panel.dataset.delta, "−900");
   assert.equal(label.dataset.count, "4000");
   update(3100, 1, true);
+  assert.equal(sounds.length,0);
+  assert.equal(lifeRhythm(-900).duration,1200);
+  next(start+360);
+  assert.equal(label.dataset.count, "3850");
   assert.deepEqual(sounds,[["lp-down",0]]);
-  next(performance.now()+1000);
+  for (let i=1; i<6; i++) next(start+360+i*170);
+  assert.equal(sounds.length,6);
   assert.equal(label.dataset.count, undefined);
   assert.deepEqual(sounds.at(-1),["lp-down",1]);
   motion.matches = true;
   update(4400, 1, true);
   assert.equal(label.dataset.count, "4400");
   assert.equal(panel.dataset.delta, "+1300");
+  next(performance.now()+250);
   assert.deepEqual(sounds.at(-1),["lp-up",0]);
   update(0, 1, true);
   assert.equal(panel.dataset.delta, "−4400");
@@ -55,8 +62,8 @@ test("LP sounds descend for damage, ascend for recovery and respect mute", t => 
     playSound(name,0);
     playSound(name,0.5);
   }
-  assert.ok(notes[0] > notes[1] && notes[2] < notes[3]);
+  assert.ok(notes[0] > notes[3] && notes[6] < notes[8]);
   soundOn = false;
   playSound("lp-down",1);
-  assert.equal(notes.length,4);
+  assert.equal(notes.length,10);
 });

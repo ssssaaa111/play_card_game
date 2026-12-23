@@ -478,3 +478,47 @@
     body[data-duel-phase] #app .phase #turnText { display:none; }
   }
 }
+
+@keyframes lp-impact {
+  0% { transform:translateX(-2px); }
+  30% { transform:translateX(2px); }
+  62% { transform:translateX(-1px); }
+  100% { transform:none; }
+}
+@keyframes lp-wave {
+  from { opacity:.95; scale:.93; }
+  to { opacity:0; scale:1.15 1.45; }
+}
+@keyframes lp-sparks {
+  from { opacity:0; transform:translateY(6px); }
+  30% { opacity:1; }
+  to { opacity:0; transform:translateY(-10px); }
+}
+@media (orientation:landscape) and (pointer:coarse) and (max-height:540px) and (min-width:480px) and (max-width:1040px) {
+  body[data-duel-phase=end] #app:has(.life-value[data-count]) :is(.phase,#duelHint) { visibility:hidden; }
+  body[data-duel-phase] #app .duel-table .side.duel-hud .player-card[data-direction] {
+    --glow:#ff6058;
+    border-color:var(--glow);
+    background:linear-gradient(105deg,#3c1724,#160f1a);
+    box-shadow:0 0 12px color-mix(in srgb,var(--glow) 60%,transparent),inset 0 0 8px #ffffff13;
+    &[data-direction=gain] {
+      --glow:#70ffba; background:linear-gradient(105deg,#103b35,#071f26);
+      &::before { content:"✦ " attr(data-delta); }
+    }
+    & .life-bar { position:relative; }
+    @media (prefers-reduced-motion:no-preference) {
+      &[data-direction=loss] { animation:lp-impact 190ms ease-out; }
+      & .life-bar::after {
+        content:""; position:absolute; inset:-3px; display:block; pointer-events:none; z-index:2;
+        width:auto; height:auto; background:none;
+        border:1px solid var(--glow); border-radius:6px; box-shadow:0 0 7px var(--glow);
+        animation:lp-wave 440ms ease-out 3 both;
+      }
+      &[data-direction=gain] .life-bar::after {
+        content:"✦"; color:var(--glow); font-size:11px; border:0; box-shadow:none;
+        text-shadow:18px 9px 2px #e1ffef,54px -2px 1px #89ffbf,75px 7px 1px #fff;
+        animation:lp-sparks 550ms ease-out 2 both;
+      }
+    }
+  }
+}

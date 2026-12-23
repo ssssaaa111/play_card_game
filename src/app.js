@@ -5437,9 +5437,15 @@ function checkGameOver() {
     const win = state.gameOverWinner ? state.gameOverWinner === "player" : state.ai.lp <= 0 && state.player.lp > 0;
     recordGameResult(win);
     const campaignResult = recordCampaignResult(win);
-    playSound(win ? "win" : "lose");
-    playVoice(win ? "player" : "ai", "win", win ? "你赢了。" : "决斗败北。", true);
+    const resultRunId = duelRunId;
+    const announceResult = () => {
+      playSound(win ? "win" : "lose");
+      playVoice(win ? "player" : "ai", "win", win ? "你赢了。" : "决斗败北。", true);
+    };
+    const waitForLife = touchArena.matches && (state.player.lp <= 0 || state.ai.lp <= 0);
+    if (!waitForLife) announceResult();
     if (state.gauntlet?.active && win && handleGauntletChapterWin()) {
+      if (waitForLife) announceResult();
       return;
     }
     renderGameOverDuelModal(els, {
@@ -5448,10 +5454,21 @@ function checkGameOver() {
       ...gauntletGameOverText(),
       ...campaignGameOverModalView(campaignResult)
     });
-    const resultRunId = duelRunId;
-    window.setTimeout(() => {
-      if (resultRunId === duelRunId && state.gameOver && state.gameOverAnnounced) showDuelModal(els);
-    }, 260);
+    function revealResult() {
+      if (resultRunId !== duelRunId || !state.gameOver || !state.gameOverAnnounced) return;
+      if (waitForLife) announceResult();
+      showDuelModal(els);
+    }
+    function waitForZero() {
+      if (resultRunId !== duelRunId) return;
+      if (!document.hidden && (countAiLife.isCounting() || countPlayerLife.isCounting())) {
+        requestAnimationFrame(waitForZero);
+      } else {
+        window.setTimeout(revealResult, 260);
+      }
+    }
+    if (waitForLife) requestAnimationFrame(waitForZero);
+    else window.setTimeout(revealResult, 260);
   }
 }
 

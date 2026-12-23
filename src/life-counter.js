@@ -1,17 +1,30 @@
-// The HUD's text and accessibility label always contain the authoritative LP.
-// Animate only a visual copy, starting at the last visible number on interruption.
+// Keep the accessible LP and the rules state exact while stepping the visual copy.
+export function lifeRhythm(delta) {
+  const amount = Math.abs(delta);
+  const steps = Math.min(amount, 8, 3 + Math.ceil(amount / 300));
+  const hold = delta < 0 ? 180 : 90;
+  const interval = delta < 0 ? 170 : 145;
+  return { steps, hold, interval, duration: hold + interval * steps };
+}
+
 export function createLifeCounter(element, playSound, reducedMotion) {
-  let run, target, visible, frame, clearDelta;
+  let run, target, visible, frame, clearDelta, pulse;
   const panel = element.closest(".player-card");
-  return function update(value, runId, enabled) {
+
+  function resetDelta() {
+    delete panel.dataset.delta;
+    delete panel.dataset.direction;
+  }
+
+  function update(value, runId, enabled) {
     if (run === runId && value === target && (enabled || !frame)) return;
     cancelAnimationFrame(frame);
     frame = undefined;
+    pulse?.cancel();
     clearTimeout(clearDelta);
-    delete panel.dataset.delta;
-    delete panel.dataset.direction;
+    resetDelta();
     const delta = value - target;
-    const animate = enabled && run === runId && target !== value && !document.hidden;
+    const animate = enabled && run === runId && delta !== 0 && !document.hidden;
     run = runId;
     target = value;
     delete element.dataset.count;
@@ -20,30 +33,34 @@ export function createLifeCounter(element, playSound, reducedMotion) {
       visible = value;
       return;
     }
-    const from = visible;
-    panel.dataset.delta = delta > 0 ? `+${delta}` : `−${-delta}`;
-    panel.dataset.direction = delta > 0 ? "gain" : "loss";
-    clearDelta = setTimeout(() => {
-      delete panel.dataset.delta;
-      delete panel.dataset.direction;
-    }, 1050);
-    const change = target - from;
-    if (!change) return;
+
+    // When a heal interrupts damage, never count down to the new healed value.
+    const from = Math.sign(value - visible) === Math.sign(delta) ? visible : value - delta;
+    const gain = delta > 0;
+    const { steps, hold, interval, duration } = lifeRhythm(delta);
     const start = performance.now();
-    const duration = Math.min(620, 280 + Math.abs(change) / 5);
-    const steps = Math.round(duration / 70);
-    let lastStep = -1;
-    element.dataset.change = delta > 0 ? "gain" : "loss";
+    panel.dataset.delta = gain ? `+${delta}` : `−${-delta}`;
+    panel.dataset.direction = element.dataset.change = gain ? "gain" : "loss";
+    clearDelta = setTimeout(resetDelta, duration + 480);
+    visible = reducedMotion.matches ? value : from;
+    element.dataset.count = String(visible);
+    let lastStep = 0;
     function tick(now) {
-      const progress = Math.min(1, Math.max(0, (now - start) / duration));
-      const step = Math.floor(progress * steps);
-      if (step !== lastStep && !document.hidden) {
-        playSound(delta > 0 ? "lp-up" : "lp-down", step / steps);
+      // Skip missed beats instead of playing a burst after a slow frame.
+      const step = Math.min(steps, Math.floor((now - start - hold) / interval));
+      if (step > lastStep && !document.hidden) {
         lastStep = step;
-      }
-      visible = reducedMotion.matches ? value : Math.round(from + change * progress);
-      if (progress < 1 && !document.hidden) {
+        visible = reducedMotion.matches ? value : Math.round(from + (value - from) * step / steps);
         element.dataset.count = String(visible);
+        playSound(gain ? "lp-up" : "lp-down", steps === 1 ? 1 : (step - 1) / (steps - 1));
+        if (!reducedMotion.matches) {
+          pulse = element.animate?.([
+            { scale: gain ? "1.08" : "1.13", filter:"brightness(1.55)" },
+            { scale:"1", filter:"brightness(1)" }
+          ], { duration:step === steps ? 240 : 125, easing:"ease-out" });
+        }
+      }
+      if (step < steps && !document.hidden) {
         frame = requestAnimationFrame(tick);
       } else {
         frame = undefined;
@@ -52,6 +69,8 @@ export function createLifeCounter(element, playSound, reducedMotion) {
         delete element.dataset.change;
       }
     }
-    tick(start);
-  };
+    frame = requestAnimationFrame(tick);
+  }
+  update.isCounting = () => frame !== undefined;
+  return update;
 }
