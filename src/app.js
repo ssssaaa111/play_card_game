@@ -4918,7 +4918,9 @@ function prepareSelectedMonsterAttack({ targetIndex = null } = {}) {
       ? "点击高亮的敌方怪兽，或点击对手头像直接攻击。"
       : "点击对手头像确认直接攻击。"
     : "点击高亮的敌方怪兽确认攻击目标。";
-  cue(`${attacker.name} 已准备攻击。${targetHint}`);
+  if (!shortLandscapeViewport.matches || !state.attackRequiresConfirmation) {
+    cue(`${attacker.name} 已准备攻击。${targetHint}`);
+  }
   render();
   resetPlayerIdleCountdown();
 }
@@ -5989,12 +5991,17 @@ function currentMonsterSelectionHint() {
       : `已选择「${card.name}」：${attackReadiness.reason || modeReadiness.reason || "请选择下一步行动。"}`;
   }
   if (hasAttackConfirmation()) {
+    if (shortLandscapeViewport.matches) {
+      return Number.isInteger(state.attackPreviewTargetIndex)
+        ? "确认攻击或更换目标"
+        : "点高亮目标预览伤害";
+    }
     return Number.isInteger(state.attackPreviewTargetIndex)
       ? "查看预计伤害后确认攻击，也可以更换目标。"
       : "点选高亮目标查看预计伤害。";
   }
   if (!hasSelectedAttackIntent()) {
-    if (shortLandscapeViewport.matches) return `已选择「${card.name}」：点“攻击”或高亮目标查看预览。`;
+    if (shortLandscapeViewport.matches) return "点“攻击”或高亮目标预览伤害";
     return `已选择「${card.name}」：点“攻击”进入选目标模式，也可直接点红色目标快捷攻击，或切换表示。`;
   }
   const projection = projectBattleFromUiState(state, "player", { attackerIndex });

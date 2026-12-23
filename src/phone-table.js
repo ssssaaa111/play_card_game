@@ -60,6 +60,23 @@ function installArenaMenu() {
   }
   compact.addEventListener("change", sync);
   sync();
+  const toggle = document.querySelector("#expandHand");
+  if (!toggle) return;
+  const commands = toggle.parentElement;
+  function setExpanded(open) {
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.textContent = open ? "收起手牌" : "展开手牌";
+  }
+  toggle.addEventListener("click", () => setExpanded(toggle.getAttribute("aria-expanded") !== "true"));
+  // Wait for click so a swipe or a reorder never collapses the hand.
+  document.addEventListener("click", event => {
+    if (toggle.getAttribute("aria-expanded") !== "true" || event.target.closest("#expandHand,.hand-page,.hand-reorder-grip")) return;
+    setExpanded(false);
+  }, true);
+  compact.addEventListener("change", () => setExpanded(false));
+  new MutationObserver(() => {
+    if (commands.dataset.mode !== "turn") setExpanded(false);
+  }).observe(commands, { attributes:true, attributeFilter:["data-mode"] });
 }
 
 function installTableRotation(frame) {
