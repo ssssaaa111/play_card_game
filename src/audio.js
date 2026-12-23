@@ -205,8 +205,15 @@ export function createAudioController({ getSettings, setSettings, announce, onVo
     source.start(ctx.currentTime + start);
   }
 
-  function playSound(name) {
+  function playSound(name, progress = 0) {
     if (!readSettings().soundOn) return;
+    if (name === "lp-up" || name === "lp-down") {
+      const up = name === "lp-up";
+      const frequency = (up ? 523.25 : 880) * 2 ** (progress * (up ? 1 : -1));
+      tone(frequency, 0, progress === 1 ? 0.16 : 0.057, "triangle", 0.095);
+      if (progress === 1) tone(frequency * 1.5, 0, 0.14, "sine", 0.045);
+      return;
+    }
     if (name === "draw") {
       noiseSweep(0, 0.18, 2800, 720, 0.09, "bandpass");
       sweep(360, 1200, 0.02, 0.16, "triangle", 0.07);

@@ -1,4 +1,5 @@
 import { createAudioController, createAudioSettings } from './audio.js';
+import { createLifeCounter } from './life-counter.js';
 import { createAnimationController } from './animation.js';
 import { battlePresentation, createLiveBattleVfx } from './live-battle-vfx.js';
 import { createFieldStrikeController } from './field-strike.js';
@@ -6031,10 +6032,14 @@ function handleDuelFieldBackgroundClick(event) {
   cancelSelectedMonsterAction();
 }
 
+const reduceCounterMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const countPlayerLife = createLifeCounter(els.playerLp, playSound, reduceCounterMotion);
+const countAiLife = createLifeCounter(els.aiLp, playSound, reduceCounterMotion);
+
 function renderCurrentCombatHud() {
   const activeTurn = state.started && !state.gameOver ? state.turn : "idle";
   const directTargetReady = canPlayerTargetAiPanel();
-  renderCombatHud({
+  const hud = renderCombatHud({
     document,
     body: document.body,
     elements: els,
@@ -6047,6 +6052,9 @@ function renderCurrentCombatHud() {
     startingLife: STARTING_LP,
     directTargetReady
   });
+  const showCounters = touchArena.matches && state.started;
+  countPlayerLife(hud.player.life.current, duelRunId, showCounters);
+  countAiLife(hud.ai.life.current, duelRunId, showCounters);
   const isChoosingDirect = directTargetReady && hasAttackConfirmation();
   const directChosen = isChoosingDirect && state.attackPreviewTargetIndex === -1;
   els.aiPanel.classList.toggle("attack-target-chosen", directChosen);

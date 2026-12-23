@@ -343,7 +343,7 @@
       & .workspace-tabs button { font-size:12px; }
       & .workspace-tab-badge { display:none; }
     }
-    &:has(#fieldActionBar:not([hidden])) {
+    &:has(#fieldActionBar:not([hidden])):not(:has(#mobileCommands[data-mode=waiting])) {
       & .hand-panel .hand-title, & .hand-panel .hand-title > * { display:none; }
       & #duelField .slot.empty { pointer-events:none; }
       & #duelField { grid-template-rows:minmax(0,1fr) var(--enemy-support) 46px var(--own-support) minmax(0,1fr); }
@@ -385,5 +385,96 @@
       & #fieldBattlePreview[data-preview-mode=intent] .battle-preview-title { display:none; }
       & #fieldBattlePreview[data-preview-mode=intent] .battle-preview-damage { font-size:12px; text-wrap:balance; }
     }
+  }
+}
+
+/* Each LP counter belongs to its own half of the table. */
+@media (orientation:landscape) and (pointer:coarse) and (max-height:540px) and (min-width:480px) and (max-width:1040px) {
+  body[data-duel-phase]:not([data-duel-phase="setup"]) #app {
+    --meter:clamp(28px,9dvh,40px);
+    & .duel-table #duelField {
+      --field-top-inset:calc(var(--meter) + 3px);
+      bottom:calc(var(--meter) + 3px); height:auto;
+    }
+    & .phase {
+      left:auto; right:calc(var(--rail) + 12px); top:6px; transform:none; height:var(--meter);
+      width:auto; min-width:0; max-width:45vw; display:flex; gap:6px; padding:0 7px;
+      border:0; background:transparent;
+    }
+    & .phase #phaseText { font-size:12px; }
+    & .phase #turnText { font-size:10px; }
+    & .duel-table .side.duel-hud {
+      --accent:#70f1da; position:absolute; inset:auto 4px 1px auto; transform:none;
+      width:max-content; height:var(--meter); grid-template:1fr / auto;
+      max-width:100%; margin:0; padding:0;
+    }
+    & .duel-table .side.enemy.duel-hud { --accent:#ffa3b5; inset:1px auto auto 4px; }
+    & .duel-table .side.duel-hud .player-card {
+      display:flex; width:max-content; height:var(--meter); align-items:center; padding:0 8px;
+      border:1px solid color-mix(in srgb,var(--accent) 38%,transparent);
+      border-radius:10px 3px; background:linear-gradient(105deg,#0a1221,#12273a);
+      box-shadow:none; transform:none;
+    }
+    & .duel-table .side.duel-hud .player-card.active-turn { border-color:var(--accent); }
+    & .duel-table .side.duel-hud .duelist-face { display:contents; }
+    & .duel-table .side.duel-hud .duelist-face > div:last-child {
+      display:flex; align-items:center; gap:8px; width:auto; height:auto;
+    }
+    & .duel-table .side.duel-hud:not(.enemy) .duelist-face > div:last-child { flex-direction:row-reverse; }
+    & .duel-table .side.duel-hud :is(.duelist-figure,.life-fill,.life-caption) { display:none; }
+    & .duel-table .side.duel-hud .player-title {
+      display:block; color:var(--accent); max-width:110px; font-size:11px;
+      text-overflow:ellipsis; overflow:hidden; white-space:nowrap; line-height:14px;
+    }
+    & .duel-table .side.duel-hud .life-bar {
+      display:flex; align-items:baseline; gap:4px; width:auto; height:auto; padding:0;
+      background:none; border:0; box-shadow:none; overflow:visible; transform:none;
+    }
+    & .duel-table .side.duel-hud .life-bar::before {
+      content:"LP"; position:static; display:block; width:auto; height:auto; color:var(--accent);
+      font:italic bold 12px Georgia; background:none; opacity:1;
+    }
+    & .duel-table .side.duel-hud .life-bar::after { display:none; }
+    & .duel-table .side.duel-hud .life-value {
+      --digits:clamp(21px,6.5dvh,31px);
+      display:block; position:static; transform:none; color:#fff7db;
+      font:italic 900 var(--digits)/1 Arial,sans-serif; font-variant-numeric:tabular-nums;
+      letter-spacing:.01em; text-shadow:0 1px 6px #efbe7344; padding:0 2px; min-width:4ch;
+    }
+    & .duel-table .side.duel-hud [data-tone=critical] .life-value { color:#ff837c; }
+    & .duel-table .side.duel-hud .life-value[data-count] { font-size:0; min-width:0; }
+    & .duel-table .side.duel-hud .life-value[data-count]::after {
+      content:attr(data-count); font-size:var(--digits); min-width:4ch; display:inline-block;
+      color:#ff837c;
+    }
+    & .duel-table .side.duel-hud .life-value[data-change=gain]::after { color:#83ffbb; }
+  }
+}
+@media (orientation:landscape) and (pointer:coarse) and (max-height:540px) and (min-width:480px) and (max-width:1040px) {
+  body[data-duel-phase]:not([data-duel-phase="setup"]) {
+    & .life-delta { display:none; }
+    &:has(#toast.show) .duelist-line:not(.ai) { visibility:hidden; }
+    & #toast { inset:auto auto calc(clamp(70px,22dvh,110px) + 9px) 8px; width:min(32vw,210px); }
+    & #app .duel-table .side.duel-hud .player-card {
+      position:relative; overflow:visible;
+      & #playerName { font-size:0; }
+      & #playerName::after { content:"我方"; font-size:11px; }
+      &[data-delta]::before {
+        content:attr(data-delta); position:absolute; inset:50% calc(100% + 4px) auto auto;
+        width:max-content; height:20px; white-space:nowrap;
+        transform:translateY(-50%); color:#ff8f89; font:bold 14px/20px Arial;
+        background:#23131c; padding:0 4px; border-radius:5px; pointer-events:none;
+      }
+      &[data-direction=gain]::before { color:#89ffc6; background:#06261e; }
+      &#aiPanel[data-delta]::before { left:calc(100% + 4px); right:auto; }
+      &.direct-target { border-color:#ffbd73; box-shadow:0 0 9px #ffad6e80; }
+      &.direct-target::after {
+        content:"直击"; position:static; transform:none; padding:1px 3px; margin-left:4px;
+        color:#ffcc88; background:#502017;
+      }
+    }
+  }
+  @media (max-width:560px) {
+    body[data-duel-phase] #app .phase #turnText { display:none; }
   }
 }
