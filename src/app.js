@@ -266,6 +266,7 @@ import {
 
 const BROWSER_PARAMS = new URLSearchParams(window.location.search);
 const BROWSER_TEST_MODE = BROWSER_PARAMS.has("test");
+const lobbyMode = BROWSER_TEST_MODE ? null : BROWSER_PARAMS.get("mode");
 const BROWSER_MANUAL_VALUE = BROWSER_TEST_MODE ? BROWSER_PARAMS.get("manual") || "" : "";
 const BROWSER_MANUAL_MODE = BROWSER_TEST_MODE && BROWSER_PARAMS.has("manual");
 const BROWSER_MANUAL_SCENARIO = scenarioIdFromParam(BROWSER_MANUAL_VALUE);
@@ -792,6 +793,7 @@ function openDeckEditor() {
 }
 
 function closeDeckEditor() {
+  if (lobbyMode === "deck") return window.top.location.replace("/");
   deckEditorState.open = false;
   deckEditorState.backupRead = null;
   setDeckBackupStatus("");
@@ -6854,6 +6856,7 @@ function showGuide() {
 
 function closeGuide() {
   markGuideSeen();
+  if (lobbyMode === "guide") return window.top.location.replace("/");
   els.guideModal.classList.remove("show");
   if (state.started && !state.paused && state.turn === "player" && state.phase === PHASES.draw && !state.gameOver) {
     scheduleOpeningDraw(450);
@@ -7085,6 +7088,13 @@ bindDeckEditorEvents(els, deckEditorHandlers);
 
 initializeSetupControls();
 prepareGame();
+if (lobbyMode === "deck") {
+  els.deckEditorClose.setAttribute("aria-label", "返回大厅");
+  openDeckEditor();
+} else if (lobbyMode === "guide") {
+  els.guideClose.textContent = "返回大厅";
+  showGuide();
+}
 scheduleBrowserSmoke({
   smoke: BROWSER_SMOKE,
   state,

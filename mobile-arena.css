@@ -208,3 +208,17 @@
   }
   body:not([data-duel-selection="none"]) #app .hand-panel .hand-title { display:none; }
 }
+@media (orientation:landscape) and (pointer:coarse) and (max-height:540px) and (min-width:480px) and (max-width:1040px) {
+  /* No command column during the opponent's turn or while reviewing a finished board. */
+  body:is([data-duel-phase="end"],:has(#versusStage[data-actor="ai"])) #app:has(#mobileCommands[data-mode="waiting"]) {
+    grid-template-columns:minmax(0,1fr);
+    & #mobileCommands, & .hand-panel .hand-title { display:none; }
+    & .phase { left:50%; }
+    & .hand-panel { padding-right:170px; }
+    & .workspace-tabs { bottom:calc(var(--dock) / 2 - 20px); right:52px; width:112px; grid-template-columns:1fr 1fr; }
+    & .header-utility { top:auto; bottom:calc(var(--dock) / 2 - 20px); right:6px; }
+    & #hand .card { flex-basis:clamp(100px,calc(20% - 5px),158px); }
+    & #aiActionDock { right:6px; }
+  }
+  body:is([data-duel-phase="end"],:has(#versusStage[data-actor="ai"])) #phaseStage { left:50%; }
+}

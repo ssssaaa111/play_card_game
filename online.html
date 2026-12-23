@@ -51,7 +51,7 @@
           </div>
           <button class="btn online-sound-btn" id="soundBtn" type="button" title="关闭联机决斗音效" aria-pressed="true">音效 开</button>
           <button class="btn online-chain-replay-btn" id="lastChainButton" type="button" title="重新播放最近一次连锁结算" hidden>连锁回放</button>
-          <a class="btn" href="/">单人模式</a>
+          <a class="btn" href="/">返回大厅</a>
           <button class="btn online-forfeit-btn" id="forfeitButton" type="button" hidden>认输</button>
         </div>
       </details>
@@ -88,7 +88,7 @@
         <label for="roomDeckSelect">我的出战卡组</label>
         <div class="online-deck-controls"><select id="roomDeckSelect" aria-describedby="roomDeckStatus"></select><button id="roomDeckRefresh" class="btn" type="button">刷新本地卡组</button></div>
         <p id="roomDeckStatus" role="status" aria-live="polite"></p>
-        <p class="online-deck-help">自定义卡组需 40–60 张，同名最多 3 张。<a href="/" target="_blank" rel="noopener">前往单人模式编辑</a>，保存后返回刷新列表。准备后锁定；同房再战沿用当前卡组。</p>
+        <p class="online-deck-help">自定义卡组需 40–60 张，同名最多 3 张。<a href="/?mode=deck" target="_blank" rel="noopener">前往卡组编辑</a>，保存后返回刷新列表。准备后锁定；同房再战沿用当前卡组。</p>
       </section>
       <p id="roomHint"></p><p id="roomDeckError" class="error-copy" role="alert"></p><button id="readyButton" class="btn primary" type="button">准备</button>
     </section>

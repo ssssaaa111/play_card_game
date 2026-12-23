@@ -11,7 +11,8 @@
   <link rel="stylesheet" href="ui-polish.css?v=20261210-workspace-fit-1" />
   <link rel="stylesheet" href="duel-focus.css?v=20261209-short-attack-1" />
   <link rel="stylesheet" href="phone-table.css?v=5">
-  <link rel="stylesheet" href="mobile-arena.css?v=2">
+  <link rel="stylesheet" href="mobile-arena.css?v=3">
+  <link rel="stylesheet" href="lobby.css?v=1">
 </head>
 <body>
   <div id="app">
@@ -35,7 +36,6 @@
       </div>
       <div class="actions" aria-label="回合操作">
         <button class="btn primary" id="startBtn" title="开始决斗">开始</button>
-        <a class="btn" href="/online.html" title="创建或加入真人对战房间">真人对战</a>
         <button class="btn turn-control" id="skipAttackBtn" title="放弃本回合剩余攻击机会">跳过攻击</button>
         <button class="btn turn-control" id="endTurnBtn" title="放弃后续操作并结束你的回合">结束回合</button>
       </div>
@@ -49,6 +49,7 @@
             <span>决斗设置</span>
             <small>规则、声音与本局控制</small>
           </div>
+          <a class="btn lobby-back" href="/">返回大厅</a>
           <button class="btn" id="guideBtn" title="查看规则和操作说明">规则说明</button>
           <button class="btn" id="pauseBtn" title="暂停或继续决斗">暂停</button>
           <button class="btn" id="soundBtn" title="开启或关闭音效">音效 开</button>
@@ -490,7 +491,7 @@
         </section>
       </div>
       <div class="modal-actions">
-        <a class="btn ghost setup-online" href="/online.html">好友对战</a>
+        <a class="btn ghost lobby-back" href="/">返回大厅</a>
         <button class="btn ghost" id="modalReviewLog" type="button" hidden>查看战斗日志</button>
         <button class="btn primary" id="modalRestart">再来一局</button>
       </div>
@@ -658,10 +659,31 @@
   </div>
   <div id="attackResponseNotice" role="status" hidden></div>
 
+  <template id="lobbyTemplate">
+    <main class="lobby">
+      <section class="lobby-art" aria-hidden="true">
+        <div class="orbit"></div>
+        <img alt="" fetchpriority="high">
+      </section>
+      <section class="lobby-menu">
+        <div class="lobby-mark">✦　STAR SOUL DUEL</div>
+        <h1>星魂决斗</h1>
+        <nav aria-label="决斗大厅">
+          <a class="lobby-solo" href="/?mode=solo"><b>单人决斗</b><small>挑战 AI · 星魂试炼</small></a>
+          <a class="lobby-friends" href="/online.html"><b>好友对战</b><small>创建房间 · 输入房间码</small></a>
+          <div class="lobby-tools">
+            <a href="/?mode=deck"><svg viewBox="0 0 24 24"><path d="M4 5h12v16H4zM8 2h12v16M10 9l3 4-3 4-3-4z"/></svg>卡组编辑</a>
+            <a href="/watch.html"><svg viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>观战</a>
+            <a href="/?mode=guide"><svg viewBox="0 0 24 24"><path d="M12 6Q8 3 2 4v14q6-1 10 2 4-3 10-2V4q-6-1-10 2v14"/></svg>游戏规则</a>
+          </div>
+        </nav>
+      </section>
+    </main>
+  </template>
   <template id="gameModules">
     <script type="module" src="src/duel-table.js?v=phone-4"></script>
     <script type="module" src="src/app.js?v=phone-1"></script>
   </template>
-  <script type="module" src="/src/phone-table.js?v=5"></script>
+  <script type="module" src="/src/phone-table.js?v=6"></script>
 </body>
 </html>

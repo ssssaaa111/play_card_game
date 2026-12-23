@@ -38,7 +38,12 @@ let html = "";
 for (const page of endpoint ? ["index.html", "online.html", "watch.html"] : ["index.html"]) {
   let content = await readFile(join(root, page), "utf8");
   if (!endpoint) {
-    content = content.replace(/^ *<a [^>]*href="\/online\.html"[^>]*>.*?<\/a>\r?\n/gm, "");
+    // Keep friends on the same origin as the deployed room service.
+    if (process.env.CF_PAGES_BRANCH === "codex/mobile-arena") {
+      content = content.replace(/href="\/(online|watch)\.html"/g, 'href="https://play-card-game-6lm.pages.dev/$1" target="_blank" rel="noopener"');
+    } else {
+      content = content.replace(/^ *<a [^>]*href="\/(online|watch)\.html"[^>]*>.*?<\/a>\r?\n/gm, "");
+    }
     if (content.includes("online.html")) throw new Error("Unexpected multiplayer link");
   } else if (page !== "index.html") {
     content = content.replace("<head>", `<head><meta name="guest-duel" content="${endpoint}">`)

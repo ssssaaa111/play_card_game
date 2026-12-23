@@ -3,7 +3,14 @@
 const launch = document.querySelector("#gameModules");
 const phone = matchMedia("(pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 600px)");
 
-if (window === top && phone.matches) {
+const lobby = document.querySelector("#lobbyTemplate");
+const params = new URLSearchParams(location.search);
+if (lobby && !params.has("test") && !params.has("tableFrame") && !["solo", "deck", "guide"].includes(params.get("mode"))) {
+  document.title = "星魂决斗 · 决斗大厅";
+  document.body.classList.add("in-lobby");
+  document.body.replaceChildren(lobby.content);
+  document.querySelector(".lobby-art img").src = "assets/monster-celestial-origin-dragon.png";
+} else if (window === top && phone.matches) {
   const frame = document.createElement("iframe");
   frame.id = "phoneTable";
   frame.title = document.title;
@@ -40,7 +47,7 @@ function installArenaMenu() {
   if (!guide || !document.querySelector("#handSortType")) return;
   const compact = matchMedia("(orientation:landscape) and (pointer:coarse) and (max-height:540px) and (min-width:480px) and (max-width:1040px)");
   // Move the real controls so their state and listeners survive rotation.
-  const controls = [...document.querySelectorAll('.actions a[href="/online.html"],#handSortType,#handResetOrder,#aiHistoryToggle,.duel-hud .piles')].map(node => {
+  const controls = [...document.querySelectorAll("#handSortType,#handResetOrder,#aiHistoryToggle,.duel-hud .piles")].map(node => {
     const anchor = document.createComment("arena control");
     node.before(anchor);
     return { node, anchor };
