@@ -61,3 +61,73 @@ body.in-lobby {
   #guideModal .guide > :is(h2,p,button) { flex:none; }
   #deckEditorModal .deck-editor-actions { background:#0e1621; padding-block:8px; }
 }
+
+/* Preparation uses the same controls and selection state as the full duel. */
+#modal.setup-modal[data-prep] { padding:6px; }
+#modal.setup-modal[data-prep] .modal-box {
+  width:min(840px,100%); height:min(540px,calc(100dvh - 12px)); max-height:none;
+  display:grid; grid-template-rows:auto minmax(0,1fr) auto; gap:0; padding:0; overflow:hidden;
+  background:linear-gradient(135deg,#102339,#090f1e 70%); border:1px solid #44647d;
+}
+#modal.setup-modal[data-prep] :is(.modal-header,.setup-section-head,.setup-cockpit,.setup-loadout,.setup-intel,.setup-campaign) { display:none; }
+#modal.setup-modal[data-prep] .prep-nav {
+  display:grid; grid-template-columns:repeat(4,1fr); padding:6px; gap:4px;
+  border-bottom:1px solid #88d4fa33;
+}
+.prep-nav button {
+  color:#bcd1df; border:1px solid transparent; background:none; font:bold clamp(12px,2vw,16px)/1.2 system-ui;
+  min-height:42px; padding:0; border-radius:10px 3px; cursor:pointer;
+}
+.prep-nav button[aria-pressed=true] { background:#1c3f51; border-color:#64cec5; color:#a9fff0; }
+#modal.setup-modal[data-prep] #setupPanel { display:block; min-height:0; overflow:auto; padding:8px; }
+#modal.setup-modal:is([data-prep=loadout],[data-prep=intel]) #setupPanel .setup-cockpit,
+#modal.setup-modal[data-prep=loadout] #setupPanel .setup-loadout,
+#modal.setup-modal[data-prep=intel] #setupPanel .setup-intel,
+#modal.setup-modal[data-prep=trial] #campaignPanel:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr); padding:0; gap:8px; border:none; background:none; }
+#modal.setup-modal[data-prep=trial] #campaignPanel .setup-section-head { display:flex; }
+#modal.setup-modal[data-prep=trial] #campaignPanel .setup-section-head small { display:block; }
+#modal.setup-modal[data-prep=trial] #modalRestart { display:none; }
+#modal.setup-modal[data-prep] .modal-actions { padding:8px; display:flex; justify-content:center; gap:10px; }
+#modal.setup-modal[data-prep] .modal-actions .btn { min-width:0; width:min(45%,260px); min-height:44px; margin:0; }
+#modal.setup-modal[data-prep=quick] .prep-match {
+  display:grid; grid-template-columns:1fr minmax(90px,20%) 1fr; height:100%; min-height:124px;
+  text-align:center; align-items:stretch; isolation:isolate;
+}
+.prep-side,.prep-center { display:flex; flex-direction:column; justify-content:center; align-items:center; min-width:0; gap:6px; }
+.prep-side { position:relative; justify-content:flex-end; padding:6px; border-radius:16px 4px;
+  background:radial-gradient(ellipse at 50% 30%,#235769,#0a1c2e); border:1px solid #5ee8da66; color:#91eedf; }
+.prep-side:last-child { background:radial-gradient(ellipse at 50% 30%,#573559,#221629); border-color:#e08aaa66; color:#ffbacc; }
+.prep-side::before { content:""; position:absolute; inset:0; border-radius:inherit;
+  background:linear-gradient(transparent 30%,#060d1df5 88%),url(assets/duelist-player.png) center 22% /cover no-repeat; }
+.prep-side:last-child::before { background-image:linear-gradient(transparent 30%,#060d1df5 88%),url(assets/duelist-ai.png); }
+.prep-side > *,.prep-center span { position:relative; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-shadow:0 2px 4px black; }
+.prep-side small { align-self:flex-start; margin-bottom:auto; background:#071322d9; border-radius:6px; padding:3px 8px; }
+.prep-side strong { font-size:clamp(17px,3vw,26px); color:white; }
+.prep-side span,.prep-center span { font-size:clamp(12px,2vw,16px); }
+.prep-center { color:#ffdc93; }
+.prep-center b { font:italic bold clamp(32px,6vw,56px) Georgia; text-shadow:0 0 20px #fbb76060; }
+@media (min-width:460px) {
+  #modal.setup-modal[data-prep=loadout] .setup-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+  #modal.setup-modal[data-prep=loadout] .setup-field { padding:5px; gap:3px; }
+  #modal.setup-modal[data-prep=loadout] .setup-field select { min-height:36px; }
+}
+@media (orientation:portrait) and (max-width:459px) {
+  #modal.setup-modal[data-prep=quick] .prep-match { grid-template-columns:1fr; grid-template-rows:1fr auto 1fr; gap:4px; }
+  .prep-center { flex-direction:row; gap:16px; }
+  .prep-side::before { background-size:cover,auto 150%; }
+}
+#modal.setup-modal[data-prep=intel] #scenarioBrief:has(#scenarioObjectives:empty):has(#scenarioHintToggle:disabled) { display:none; }
+#modal.setup-modal[data-prep=trial] #campaignPanel .setup-section-head {
+  padding:0; margin:0; min-height:0; justify-content:center;
+}
+#modal.setup-modal[data-prep=trial] .setup-section-head :is(span,strong),
+#modal.setup-modal[data-prep=trial] .campaign-kicker { display:none; }
+#modal.setup-modal[data-prep=trial] #campaignPanel .setup-section-head small {
+  font-size:13px; color:#ffdc93; text-decoration:none;
+}
+@media (max-height:480px) {
+  #modal.setup-modal[data-prep=trial] .campaign-description { display:none; }
+  #modal.setup-modal[data-prep=trial] .campaign-panel { padding:6px; }
+  #modal.setup-modal[data-prep=trial] .campaign-head { margin:0 0 4px; }
+  #modal.setup-modal[data-prep=loadout] .setup-grid { align-items:start; }
+}

@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="duel-focus.css?v=20261209-short-attack-1" />
   <link rel="stylesheet" href="phone-table.css?v=5">
   <link rel="stylesheet" href="mobile-arena.css?v=3">
-  <link rel="stylesheet" href="lobby.css?v=1">
+  <link rel="stylesheet" href="lobby.css?v=2">
 </head>
 <body>
   <div id="app">
@@ -404,7 +404,18 @@
           </div>
         </div>
       </div>
+      <nav class="prep-nav" aria-label="战前准备" hidden>
+        <button type="button" data-view="quick">快速开局</button>
+        <button type="button" data-view="loadout">出战配置</button>
+        <button type="button" data-view="intel">战术情报</button>
+        <button type="button" data-view="trial">星魂试炼</button>
+      </nav>
       <div class="setup-panel" id="setupPanel">
+        <div class="prep-match" hidden aria-live="polite">
+          <div class="prep-side"><small>我方</small><strong id="prepRole"></strong><span id="prepDeck"></span></div>
+          <div class="prep-center"><b>VS</b><span id="prepMode"></span></div>
+          <div class="prep-side"><small>对手</small><strong id="prepRival"></strong><span>AI 策略</span></div>
+        </div>
         <div class="setup-cockpit">
           <section class="setup-loadout" aria-label="出战配置">
             <div class="setup-section-head">
@@ -484,7 +495,7 @@
             <span>03</span>
             <div>
               <strong>星魂试炼 · 战役</strong>
-              <small>章节解锁、星级评价与称号奖励</small>
+              <small>点击已解锁章节直接开战</small>
             </div>
           </div>
           <div class="campaign-list" id="campaignList"></div>
@@ -681,7 +692,7 @@
     </main>
   </template>
   <template id="gameModules">
-    <script type="module" src="src/duel-table.js?v=phone-4"></script>
+    <script type="module" src="src/duel-table.js?v=phone-5"></script>
     <script type="module" src="src/app.js?v=phone-1"></script>
   </template>
   <script type="module" src="/src/phone-table.js?v=6"></script>

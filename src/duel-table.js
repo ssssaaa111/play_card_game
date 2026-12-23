@@ -56,6 +56,25 @@ export function createDuelTableController(documentRef = document) {
   const aiSelect = documentRef.querySelector("#aiSelect");
   const scenarioSelect = documentRef.querySelector("#scenarioSelect");
   const setupSelects = [roleSelect, deckSelect, aiSelect, scenarioSelect].filter(Boolean);
+  const prepNav = documentRef.querySelector(".prep-nav");
+  const prepMatch = documentRef.querySelector(".prep-match");
+  const prepModal = prepNav?.closest("#modal");
+  function selectPrepView(view) {
+    if (!prepModal) return;
+    prepModal.dataset.prep = view;
+    for (const button of prepNav.querySelectorAll("button")) {
+      button.setAttribute("aria-pressed", String(button.dataset.view === view));
+    }
+    prepModal.querySelector("#setupPanel").scrollTop = 0;
+  }
+  function changePrepView(event) {
+    const view = event.target.closest("button")?.dataset.view;
+    if (view) selectPrepView(view);
+  }
+  if (prepModal) {
+    selectPrepView("quick");
+    prepNav.addEventListener("click", changePrepView);
+  }
   const setupReadySummary = documentRef.querySelector("#setupReadySummary");
   const setupReadyMode = documentRef.querySelector("#setupReadyMode");
   const compactWorkspace = window.matchMedia(COMPACT_WORKSPACE_QUERY);
@@ -442,6 +461,12 @@ export function createDuelTableController(documentRef = document) {
     const scenario = selectedOptionLabel(scenarioSelect, "玩法待选择");
     setupReadySummary.textContent = `${role} · ${deck}`;
     setupReadyMode.textContent = `对手：${rival} · ${scenario}`;
+    if (prepMatch) {
+      prepMatch.querySelector("#prepRole").textContent = role;
+      prepMatch.querySelector("#prepDeck").textContent = deck;
+      prepMatch.querySelector("#prepRival").textContent = rival;
+      prepMatch.querySelector("#prepMode").textContent = scenario;
+    }
   }
 
   function syncDetailDrawer() {
@@ -584,7 +609,16 @@ export function createDuelTableController(documentRef = document) {
     });
   }
 
+  let resetPrep;
   const setupObserver = new MutationObserver(() => requestAnimationFrame(syncSetupSummary));
+  if (prepModal) {
+    resetPrep = new MutationObserver(() => {
+      if (!prepModal.classList.contains("setup-modal")) selectPrepView("quick");
+      else syncSetupSummary();
+    });
+    resetPrep.observe(prepModal, { attributes: true, attributeFilter: ["class"] });
+
+  }
   const setupChangeHandler = () => syncSetupSummary();
   for (const select of setupSelects) {
     setupObserver.observe(select, { childList: true, subtree: true });
@@ -620,6 +654,8 @@ export function createDuelTableController(documentRef = document) {
       chainHistoryObserver.disconnect();
       attentionObserver.disconnect();
       setupObserver.disconnect();
+      resetPrep?.disconnect();
+      prepNav?.removeEventListener("click", changePrepView);
       compactWorkspace.removeEventListener("change", responsiveChangeHandler);
       spaciousSettings.removeEventListener("change", responsiveChangeHandler);
       spaciousWorkspace.removeEventListener("change", responsiveChangeHandler);
