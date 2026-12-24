@@ -90,6 +90,10 @@ export function buildDuelControlsView({
   } else if (hasTribute && selectionPrompt) {
     choiceText = selectionPrompt;
   } else if (showChoiceActions) {
+    if (placementKind) {
+      const zone = placementKind === "summon" ? "召唤区" : "魔陷区";
+      compactChoiceText = `${selectedHandName}\n点选${zone}\n点空白取消`;
+    }
     choiceText = placementKind && selectedHandReason
       ? selectedHandReason
       : `${selectedHandName}：${selectedHandReason || "确认后发动。"}`;

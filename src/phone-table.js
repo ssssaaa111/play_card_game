@@ -60,7 +60,7 @@ function installArenaMenu() {
   }
   compact.addEventListener("change", sync);
   sync();
-  installMonsterMenu(compact);
+  installFieldMenus(compact);
   const toggle = document.querySelector("#expandHand");
   if (!toggle) return;
   const commands = toggle.parentElement;
@@ -80,15 +80,23 @@ function installArenaMenu() {
   }).observe(commands, { attributes:true, attributeFilter:["data-mode"] });
 }
 
-function installMonsterMenu(compact) {
-  const bar = document.querySelector("#fieldActionBar");
+function installFieldMenus(compact) {
+  const monster = document.querySelector("#fieldActionBar");
+  const choice = document.querySelector("#choiceActions");
   const field = document.querySelector("#duelField");
   const lane = field.querySelector(".center-line");
   const panel = document.querySelector("#aiPanel");
+  const placing = () => !choice.hidden && choice.classList.contains("placement-choice");
+  field.addEventListener("click", event => {
+    if (!compact.matches || !placing() || event.target.closest(".slot,.trap-slot,.card,button")) return;
+    document.querySelector("#choiceCancelBtn").click();
+  });
   // Use the inner viewport's coordinates, including on rotated phones.
   function position() {
-    if (!compact.matches || bar.hidden) return;
-    const anchor = field.querySelector("#aiField .slot.attack-target-chosen")
+    if (!compact.matches) return;
+    const bar = placing() ? choice : monster;
+    if (bar.hidden) return;
+    const anchor = bar === choice ? field : field.querySelector("#aiField .slot.attack-target-chosen")
       || (panel.classList.contains("attack-target-chosen") && panel)
       || field.querySelector("#playerField .card.selected");
     const bounds = field.getBoundingClientRect();
@@ -100,10 +108,11 @@ function installMonsterMenu(compact) {
     bar.style.setProperty("--menu-top", (row.top + (row.height - bar.offsetHeight) / 2) + "px");
   }
   const resize = new ResizeObserver(position);
-  for (const node of [field, lane, bar]) resize.observe(node);
+  for (const node of [field, lane, monster, choice]) resize.observe(node);
   const changes = new MutationObserver(position);
   changes.observe(field, { childList:true, subtree:true, attributes:true, attributeFilter:["class"] });
-  changes.observe(bar, { attributes:true, attributeFilter:["hidden","data-attack-confirmation"] });
+  changes.observe(monster, { attributes:true, attributeFilter:["hidden","data-attack-confirmation"] });
+  changes.observe(choice, { attributes:true, attributeFilter:["hidden","class"] });
   changes.observe(panel, { attributes:true, attributeFilter:["class"] });
   window.addEventListener("resize", position);
 }

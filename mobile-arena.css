@@ -314,7 +314,7 @@
       border-radius:14px 5px; font-weight:800;
     }
     & #choiceActions #choiceCancelBtn { background:#101c2d; color:#bfcede; }
-    &:has(#mobileCommands[data-mode=turn],#fieldActionBar:not([hidden])):not(:has(#mobileCommands[data-mode=waiting])) {
+    &:has(#mobileCommands[data-mode=turn],#fieldActionBar:not([hidden]),#choiceActions.placement-choice:not([hidden])):not(:has(#mobileCommands[data-mode=waiting])) {
       --rail:var(--edge); --controls:calc(var(--edge) - 10px);
       grid-template-columns:minmax(0,1fr) var(--rail);
       & #mobileCommands { display:contents; }
@@ -343,22 +343,48 @@
       & .workspace-tabs button { font-size:12px; }
       & .workspace-tab-badge { display:none; }
     }
-    &:has(#fieldActionBar:not([hidden])):not(:has(#mobileCommands[data-mode=waiting])) {
+    &:has(#fieldActionBar:not([hidden]),#choiceActions.placement-choice:not([hidden])):not(:has(#mobileCommands[data-mode=waiting])) {
       & .hand-panel .hand-title, & .hand-panel .hand-title > * { display:none; }
-      & #duelField .slot.empty { pointer-events:none; }
+      & #duelField .slot.empty:not(.placement-candidate) { pointer-events:none; }
       & #duelField { grid-template-rows:minmax(0,1fr) var(--enemy-support) 46px var(--own-support) minmax(0,1fr); }
       & #duelHint {
         position:fixed; inset:56px 6px auto auto; white-space:normal; width:calc(var(--edge) - 12px);
         display:block; height:auto; max-height:calc(100dvh - var(--dock) - 75px); overflow:hidden;
         font-size:12px; line-height:19px; padding:6px; transform:none; border:0; background:none; text-wrap:balance;
       }
-      & #handCommand > #fieldActionBar:not([hidden]) {
+      & #handCommand > :is(#fieldActionBar,#choiceActions.placement-choice):not([hidden]) {
         position:fixed; inset:var(--menu-top,40%) auto auto var(--menu-left,8px); transform:none;
         display:flex; align-items:center; justify-content:center; gap:5px; padding:2px;
         width:max-content; min-width:0; max-width:calc(100vw - var(--edge) - 40px);
         height:46px; min-height:0; max-height:none; overflow:visible; z-index:15;
         border:1px solid #557589; border-radius:14px; background:#07131ff5;
         box-shadow:0 3px 12px #020915aa;
+      }
+      &:has(#choiceActions.placement-choice:not([hidden])) {
+        & #duelHint { display:none; }
+        & #hand .card.selected { flex-basis:clamp(106px,calc(16.666% - 5px),158px); }
+        & #hand .card.selected .action-tag { display:none; }
+        & #duelField .placement-candidate { transform:none; }
+        & #duelField { grid-template-rows:minmax(0,1fr) var(--enemy-support) 54px var(--own-support) minmax(0,1fr); }
+        & #duelField:has(#playerTraps .placement-candidate) { --own-support:42px; }
+        & #duelField #playerTraps .placement-candidate::after {
+          inset:3px; display:grid; place-items:center; font-size:13px;
+        }
+        /* A backdrop filter would anchor the fixed hint to the buttons. */
+        & #handCommand #choiceActions { backdrop-filter:none; -webkit-backdrop-filter:none; }
+        & #handCommand #choiceActions #choiceText { display:none; }
+        & #handCommand #choiceActions #compactChoiceText:not([hidden]) {
+          position:fixed; inset:56px 6px auto auto; width:var(--controls); height:auto; pointer-events:none;
+          display:block; white-space:pre-line; text-align:center; font:12px/20px system-ui;
+          color:#d9eafa; padding:8px 4px; background:#102333; border-radius:9px;
+        }
+        & #compactChoiceText::first-line { font:bold 13px/24px system-ui; color:#ffdc94; }
+        & #duelField .trap-slot.empty:not(.placement-candidate) { pointer-events:none; }
+        & #choiceActions #timerProgress { top:-2px; height:3px; pointer-events:none; }
+        & #handCommand #choiceActions :is(#choiceConfirmBtn,#choiceCancelBtn) {
+          width:auto; min-width:92px; height:40px; min-height:40px;
+          padding:0 12px; font:bold 14px system-ui; border-radius:10px;
+        }
       }
       & #fieldActionBar .field-action-context { display:none; }
       & #handCommand #fieldActionBar .field-action-btn {

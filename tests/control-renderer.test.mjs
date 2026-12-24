@@ -298,6 +298,7 @@ test("choice controls distinguish locked and multiple placement candidates", () 
   assert.equal(locked.choice.multiple, false);
   assert.equal(locked.choice.selectionMode, "single");
   assert.equal(locked.choice.placement, true);
+  assert.equal(locked.choice.compactText, "赤焰幼龙\n点选召唤区\n点空白取消");
   assert.equal(locked.choice.text, "赤焰幼龙 → 召唤区 4（唯一空位）");
   assert.equal(locked.choice.cancelText, "取消");
 
@@ -314,4 +315,11 @@ test("choice controls distinguish locked and multiple placement candidates", () 
   assert.equal(multiple.choice.text, "赤焰幼龙：选择高亮召唤区");
   assert.equal(multiple.choice.multiple, true);
   assert.equal(multiple.choice.selectionMode, "multiple");
+});
+
+test("trap placement suggests the support row only while selecting the trap", () => {
+  const turn = { started: true, canAct: true, selectedHandReady: true, selectedHandName: "弱化力场" };
+  const trap = buildDuelControlsView({ ...turn, placementKind: "set" });
+  assert.equal(trap.choice.compactText, "弱化力场\n点选魔陷区\n点空白取消");
+  assert.equal(buildDuelControlsView(turn).choice.compactText, "");
 });
