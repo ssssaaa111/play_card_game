@@ -61,6 +61,40 @@ export function createAudioController({ getSettings, setSettings, announce, onVo
   let activeVoicePriority = 0;
   let activeVoiceKey = "";
   const voiceBufferCache = new Map();
+  const effects = new Map();
+  const activeEffects = new Set();
+
+  function preloadEffects(ctx) {
+    if (!ctx.decodeAudioData) return;
+    for (const name of ["summon", "lp-down", "lp-up"]) {
+      // Keep the original cue available during loading or on a failed request.
+      fetch(`assets/sfx/${name}.wav`)
+        .then(response => {
+          if (!response.ok) throw new Error("Effect unavailable");
+          return response.arrayBuffer();
+        })
+        .then(data => ctx.decodeAudioData(data))
+        .then(buffer => effects.set(name, buffer))
+        .catch(() => {});
+    }
+  }
+
+  function playEffect(name, rate, level) {
+    const ctx = ensureAudio();
+    const buffer = effects.get(name);
+    if (!ctx || !buffer) return false;
+    const source = ctx.createBufferSource();
+    const volume = ctx.createGain();
+    source.buffer = buffer;
+    source.playbackRate.value = rate;
+    volume.gain.value = level;
+    source.connect(volume);
+    volume.connect(audio.master);
+    source.onended = () => activeEffects.delete(source);
+    activeEffects.add(source);
+    source.start();
+    return true;
+  }
 
   function beginVoiceActivity() {
     voiceActivityToken += 1;
@@ -106,6 +140,7 @@ export function createAudioController({ getSettings, setSettings, announce, onVo
       audio.master = audio.ctx.createGain();
       audio.master.gain.value = 0.22;
       audio.master.connect(audio.ctx.destination);
+      preloadEffects(audio.ctx);
       audio.voiceMaster = audio.ctx.createGain();
       audio.voiceMaster.gain.value = 0.92;
       audio.voiceMaster.connect(audio.ctx.destination);
@@ -210,6 +245,8 @@ export function createAudioController({ getSettings, setSettings, announce, onVo
     if (name === "lp-up" || name === "lp-down") {
       const up = name === "lp-up";
       const last = progress === 1;
+      const rate = up ? 1 + progress * 0.42 : 0.56 - progress * 0.14;
+      if (playEffect(name, rate, (up ? 0.52 : 0.72) * (last ? 1.32 : 1))) return;
       const scale = up ? [0, 2, 4, 7, 9, 12, 14, 16] : [12, 10, 9, 7, 5, 4, 2, 0];
       const frequency = (up ? 523.25 : 659.25) * 2 ** (scale[Math.round(progress * 7)] / 12);
       if (up) {
@@ -231,6 +268,7 @@ export function createAudioController({ getSettings, setSettings, announce, onVo
       noise(0.22, 0.09, 0.035, 3200);
     }
     if (name === "summon") {
+      if (playEffect(name, 1, 0.95)) return;
       tone(180, 0, 0.18, "sawtooth", 0.11);
       tone(360, 0.08, 0.18, "triangle", 0.12);
       tone(720, 0.16, 0.22, "sine", 0.1);
@@ -453,6 +491,8 @@ export function createAudioController({ getSettings, setSettings, announce, onVo
   }
 
   function stopAll() {
+    for (const source of activeEffects) source.stop();
+    activeEffects.clear();
     stopVoiceAudio();
   }
 
@@ -481,7 +521,7 @@ export function createAudioController({ getSettings, setSettings, announce, onVo
     if (enabled) {
       playVoice(owner, key, text, force);
     } else {
-      stopAll();
+      stopVoiceAudio();
     }
     return enabled;
   }

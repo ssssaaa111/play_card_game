@@ -67,3 +67,34 @@ test("LP sounds descend for damage, ascend for recovery and respect mute", t => 
   playSound("lp-down",1);
   assert.equal(notes.length,10);
 });
+
+test("decoded summon and LP samples follow the counter and stop on mute", async t => {
+  const sources = [];
+  const settings = {soundOn:true};
+  t.mock.method(globalThis, "fetch", async url => ({ok:true, arrayBuffer:async () => url}));
+  globalThis.window = {AudioContext: class {
+    createGain() { return {connect(){}, gain:{}}; }
+    async decodeAudioData(data) { return data; }
+    createBufferSource() {
+      const source = {connect(){}, playbackRate:{}, start(){}, stop(){this.stopped=true;}};
+      sources.push(source);
+      return source;
+    }
+  }};
+  t.after(() => { delete globalThis.window; });
+  const controller = createAudioController({getSettings:() => settings});
+  controller.ensureAudio();
+  await new Promise(resolve => setImmediate(resolve));
+  for (const name of ["summon","lp-down","lp-down","lp-up","lp-up"]) {
+    controller.playSound(name, sources.length % 2 ? 0 : 1);
+  }
+  assert.deepEqual(sources.map(s => s.buffer), ["summon","lp-down","lp-down","lp-up","lp-up"].map(n => `assets/sfx/${n}.wav`));
+  assert.ok(sources[1].playbackRate.value > sources[2].playbackRate.value);
+  assert.ok(sources[3].playbackRate.value < sources[4].playbackRate.value);
+  controller.setVoiceOn(false);
+  assert.ok(sources.every(s => !s.stopped));
+  controller.setSoundOn(false);
+  controller.playSound("summon");
+  assert.equal(sources.length, 5);
+  assert.ok(sources.every(s => s.stopped));
+});
