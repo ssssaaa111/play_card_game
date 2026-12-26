@@ -299,7 +299,7 @@
 /* Keep monster actions between the rows, leaving both sets of targets tappable. */
 @media (orientation:landscape) and (pointer:coarse) and (max-height:540px) and (min-width:480px) and (max-width:1040px) {
   body[data-duel-phase]:not([data-duel-phase="setup"]) #app {
-    --edge:clamp(106px,15vw,136px);
+    --edge:clamp(120px,15vw,136px);
     --key-fill:linear-gradient(#213e51,#102437);
     --key-stroke:#527488;
     & :is(.utility-toggle,.workspace-tabs button,#skipAttackBtn,#expandHand,#choiceActions .btn,#fieldActionBar .field-action-btn) {
@@ -319,15 +319,15 @@
       grid-template-columns:minmax(0,1fr) var(--rail);
       & #mobileCommands { display:contents; }
       & #mobileCommandTitle { display:none; }
-      & .header-utility { right:6px; top:6px; width:34px; }
-      & .utility-toggle { width:34px; height:38px; font-size:12px; }
+      & .header-utility { right:6px; top:6px; width:44px; }
+      & .utility-toggle { width:44px; height:44px; font-size:14px; }
       & #mobileCommands #expandHand {
-        position:fixed; right:44px; top:6px; margin:0; width:calc(var(--edge) - 48px);
-        height:38px; min-height:0; padding:0; font-size:12px; line-height:15px;
+        position:fixed; right:54px; top:6px; margin:0; width:calc(var(--edge) - 58px);
+        height:44px; min-height:0; padding:0; font-size:12px; line-height:15px;
       }
       & #expandHand::after { content:none; }
       &:has(#mobileCommands[data-mode=turn]) .hand-panel .hand-title {
-        display:flex; align-items:center; justify-content:center; right:6px; top:49px;
+        display:flex; align-items:center; justify-content:center; right:6px; top:52px;
         height:36px; gap:1px; width:var(--controls);
       }
       & .hand-title-copy { display:none; }
@@ -340,7 +340,10 @@
       & #endTurnBtn:enabled { height:clamp(44px,14dvh,60px); font-size:15px; letter-spacing:1px; }
       & #skipAttackBtn:enabled { height:36px; min-height:0; }
       & .workspace-tabs { right:6px; bottom:calc(var(--dock) + 7px); gap:4px; }
-      & .workspace-tabs button { font-size:12px; }
+      & .workspace-tabs button { font-size:13px; }
+      @media (min-height:360px) {
+        & .workspace-tabs button { height:44px; }
+      }
       & .workspace-tab-badge { display:none; }
     }
     &:has(#fieldActionBar:not([hidden]),#choiceActions.placement-choice:not([hidden])):not(:has(#mobileCommands[data-mode=waiting])) {

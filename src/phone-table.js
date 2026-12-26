@@ -147,6 +147,8 @@ function installTableRotation(frame) {
   const request = host.documentElement.requestFullscreen || host.documentElement.webkitRequestFullscreen;
   const exit = host.exitFullscreen || host.webkitExitFullscreen;
   const active = () => host.fullscreenElement || host.webkitFullscreenElement;
+  let noticeTimer;
+  let previousFullscreen = Boolean(active());
   async function fullscreen(enter) {
     try {
       if (enter) await request.call(host.documentElement, { navigationUI: "hide" });
@@ -159,21 +161,22 @@ function installTableRotation(frame) {
   if (request && exit) {
     button.after(full);
     const update = () => {
-      full.textContent = active() ? "退出全屏" : "进入全屏";
+      const enabled = Boolean(active());
+      if (enabled === previousFullscreen) return;
+      previousFullscreen = enabled;
+      full.textContent = enabled ? "退出全屏" : "进入全屏";
+      // The browser's fullscreen notice is outside the page and has no dismissal event.
+      clearTimeout(noticeTimer);
+      noticeTimer = enabled ? setTimeout(() => {
+        noticeTimer = undefined;
+        fit();
+      }, 8000) : undefined;
       fit();
     };
     full.onclick = () => fullscreen(!active());
     host.addEventListener("fullscreenchange", update);
     host.addEventListener("webkitfullscreenchange", update);
-    full.textContent = "进入全屏";
-    // Request during the initiating gesture, before the asynchronous room update.
-    document.addEventListener("click", event => {
-      const start = event.target.closest("#modalRestart, #startBtn, #readyButton");
-      if (!start || active() || !landscape) return;
-      if (start.id === "readyButton" ? start.textContent === "准备" : document.body.dataset.duelPhase === "setup") {
-        fullscreen(true);
-      }
-    }, true);
+    full.textContent = active() ? "退出全屏" : "进入全屏";
   }
   let landscape = true;
   try { landscape = localStorage.getItem("tableOrientation") !== "portrait"; } catch {}
@@ -182,7 +185,9 @@ function installTableRotation(frame) {
     const playing = onlineStatus ? onlineStatus === "playing" : duelPhase && duelPhase !== "setup";
     const { innerWidth: w, innerHeight: h } = parent;
     const rotate = landscape && playing && w < h && w <= 600;
-    frame.style.width = rotate ? h + "px" : "100%";
+    // Portrait system bottom becomes the right edge of the rotated table.
+    const gutter = rotate && noticeTimer ? Math.min(Math.ceil(h * .16), Math.max(0, h - 480)) : 0;
+    frame.style.width = rotate ? (h - gutter) + "px" : "100%";
     frame.style.height = rotate ? w + "px" : "100%";
     frame.style.transform = rotate ? "translateX(" + w + "px) rotate(90deg)" : "";
     button.textContent = landscape ? "切换竖屏" : "自动横屏";
