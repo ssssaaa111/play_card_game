@@ -1900,12 +1900,15 @@ async function checkCompactReport(page, { timeoutMs, artifactDir }, roomCode) {
       if (innerWidth !== ${width} || innerHeight !== 320) return null;
       const dialog = document.querySelector('.public-report');
       const bounds = dialog.getBoundingClientRect();
+      const issues = [];
       const fits = [...dialog.querySelectorAll('button, select')].every(control => {
         const rect = control.getBoundingClientRect();
-        return rect.width >= 44 && rect.height >= 44 && rect.left >= bounds.left && rect.right <= bounds.right
+        const valid = rect.width >= 44 && rect.height >= 44 && rect.left >= bounds.left && rect.right <= bounds.right
           && rect.top >= bounds.top && rect.bottom <= bounds.bottom && rect.bottom <= innerHeight;
+        if (!valid) issues.push({ control: Object.keys(control.dataset)[0], rect: rect.toJSON() });
+        return valid;
       });
-      return { width: innerWidth, height: innerHeight, listHeight: dialog.querySelector('[data-entries]').clientHeight, fits };
+      return { width: innerWidth, height: innerHeight, listHeight: dialog.querySelector('[data-entries]').clientHeight, fits, issues };
     })()`, 'short landscape public report', timeoutMs);
     assert.ok(layout.fits && layout.listHeight >= 110, `Short landscape report leaves too little room or clips controls: ${JSON.stringify(layout)}`);
     layouts.push(layout);
