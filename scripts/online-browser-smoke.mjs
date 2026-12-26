@@ -510,28 +510,40 @@ async function exercisePortraitHandTouch(cdp, page, timeoutMs) {
   }
 }
 
-async function exerciseVerticalHandNavigation(cdp, page, timeoutMs) {
+async function exerciseLandscapeHandNavigation(cdp, page, timeoutMs) {
   const idsExpression = `[...document.querySelectorAll('#hand > .card')].map(card => card.dataset.cardUid)`;
-  const atEnd = `(() => { const hand = document.querySelector('#hand'); return hand.scrollTop > 2 && hand.scrollHeight - hand.clientHeight - hand.scrollTop <= 2; })()`;
+  const atEnd = `(() => { const hand = document.querySelector('#hand'); return hand.scrollLeft > 2 && hand.scrollWidth - hand.clientWidth - hand.scrollLeft <= 2; })()`;
   await page.cdp.send('Emulation.setDeviceMetricsOverride', { width: 568, height: 320, deviceScaleFactor: 1, mobile: false });
-  await page.cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
   try {
     await waitForPage(cdp, page, `innerWidth === 568 && document.querySelector('#hand > .card:nth-child(6)') && document.querySelector('#phaseStage').hidden`, 'six cards in short landscape', timeoutMs);
     const ids = await evaluate(cdp, page, idsExpression);
+    // At the same size a mouse uses the side column, a phone uses the bottom row.
     await evaluate(cdp, page, `document.querySelector('#hand').focus({ preventScroll: true })`);
     await pressPageKey(page, 'End', 'End', 35);
-    await waitForPage(cdp, page, atEnd, 'End reaches the bottom row', timeoutMs);
+    await waitForPage(cdp, page, `(() => { const hand = document.querySelector('#hand'); return hand.scrollTop > 2 && hand.scrollHeight - hand.clientHeight - hand.scrollTop <= 2; })()`, 'End reaches the bottom of the desktop column', timeoutMs);
     await pressPageKey(page, 'Home', 'Home', 36);
-    await waitForPage(cdp, page, `document.querySelector('#hand').scrollTop <= 1`, 'Home returns to the top row', timeoutMs);
+    await waitForPage(cdp, page, `document.querySelector('#hand').scrollTop <= 1`, 'Home returns to the top of the desktop column', timeoutMs);
+    await page.cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    const overflow = await waitForPage(cdp, page, `(() => {
+      const hand = document.querySelector('#hand');
+      return matchMedia('(pointer: coarse)').matches && getComputedStyle(hand).flexDirection === 'row'
+        && hand.scrollHeight <= hand.clientHeight + 1 && hand.scrollWidth - hand.clientWidth > 2
+        && hand.scrollWidth - hand.clientWidth;
+    })()`, 'touch hand fits one scrollable row', timeoutMs);
+    await pressPageKey(page, 'End', 'End', 35);
+    await waitForPage(cdp, page, atEnd, 'End reaches the last card in the touch row', timeoutMs);
+    await pressPageKey(page, 'Home', 'Home', 36);
+    await waitForPage(cdp, page, `document.querySelector('#hand').scrollLeft <= 1`, 'Home returns to the first card in the touch row', timeoutMs);
     const swipe = await touchPoint(cdp, page, '#hand > .card:nth-child(4) .card-head');
-    await moveTouch(page, swipe, { x: swipe.x, y: swipe.y - 105 });
+    await moveTouch(page, swipe, { x: Math.max(5, swipe.x - overflow - 50), y: swipe.y });
     await endTouch(page);
     await waitForPage(cdp, page, atEnd, 'swiping from a card scrolls the hand', timeoutMs);
     assert.deepEqual(await evaluate(cdp, page, idsExpression), ids, 'Browsing changed the hand order');
+    assert.equal(await evaluate(cdp, page, `document.body.dataset.duelSelection === 'none' && !document.querySelector('.hand-drag-ghost')`), true, 'Browsing selected a card or started a reorder');
     await click(cdp, page, '#hand > .card:last-child .card-detail-entry');
-    await waitForPage(cdp, page, visibleExpression('#cardInspector[open]'), 'details open on the bottom card', timeoutMs);
+    await waitForPage(cdp, page, visibleExpression('#cardInspector[open]'), 'details open on the last card', timeoutMs);
     await click(cdp, page, '#inspectorClose');
-    await waitForPage(cdp, page, `${atEnd} && document.activeElement.closest('#hand > .card')?.dataset.cardUid === ${JSON.stringify(ids.at(-1))}`, 'details return to the same card and vertical position', timeoutMs);
+    await waitForPage(cdp, page, `${atEnd} && document.activeElement.closest('#hand > .card')?.dataset.cardUid === ${JSON.stringify(ids.at(-1))}`, 'details return to the same card and horizontal position', timeoutMs);
     for (const [width, height] of [[390, 844], [568, 320]]) {
       await click(cdp, page, '#hand > .card:last-child .card-detail-entry');
       await waitForPage(cdp, page, visibleExpression('#cardInspector[open]'), 'hand details before rotation', timeoutMs);
@@ -547,7 +559,7 @@ async function exerciseVerticalHandNavigation(cdp, page, timeoutMs) {
     }
     const grip = await touchPoint(cdp, page, '#hand > .card:last-child .hand-reorder-grip');
     const target = await touchPoint(cdp, page, '#hand > .card:nth-last-child(2) .hand-reorder-grip');
-    await moveTouch(page, grip, { x: grip.x, y: target.y - 8 });
+    await moveTouch(page, grip, target);
     await endTouch(page);
     const reordered = [...ids.slice(0, -2), ids.at(-1), ids.at(-2)];
     await waitForPage(cdp, page, `JSON.stringify(${idsExpression}) === ${JSON.stringify(JSON.stringify(reordered))}`, 'dragging the grip reorders two cards', timeoutMs);
@@ -558,7 +570,7 @@ async function exerciseVerticalHandNavigation(cdp, page, timeoutMs) {
       occupied: [...document.querySelectorAll('#playerField .slot:not(.empty), #playerTraps .trap-slot:not(.empty)')].map(slot => slot.dataset.index)
     }))()`;
     const boardBeforeFreeze = await evaluate(cdp, page, board);
-    await moveTouch(page, grip, { x: grip.x, y: target.y - 8 });
+    await moveTouch(page, grip, target);
     await waitForPage(cdp, page, visibleExpression('.hand-drag-ghost'), 'the second drag is held before the page freezes', timeoutMs);
     const cleanHand = `!document.querySelector('#hand.is-reordering, .hand-drag-ghost, .hand-insertion-placeholder')`;
     assert.equal(await evaluate(cdp, page, `(() => { document.dispatchEvent(new Event('freeze')); return ${cleanHand}; })()`), true,
@@ -570,7 +582,7 @@ async function exerciseVerticalHandNavigation(cdp, page, timeoutMs) {
     assert.deepEqual(await evaluate(cdp, page, idsExpression), reordered, 'Returning from background committed an abandoned drag');
     assert.deepEqual(await evaluate(cdp, page, board), boardBeforeFreeze, 'Returning from background changed the turn, LP, or field');
     await click(cdp, page, '#recoveryContinue');
-    return { cardCount: ids.length, keyboardReachedEnds: true, touchScrolled: true, detailsPreservedScroll: true, rotationRestoredCard: true, touchReorderedAtEnd: true, frozenDragCanceled: true };
+    return { cardCount: ids.length, keyboardReachedEnds: true, desktopColumn: true, touchRowOverflow: overflow, touchScrolled: true, detailsPreservedScroll: true, rotationRestoredCard: true, touchReorderedAtEnd: true, frozenDragCanceled: true };
   } finally {
     await page.cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
     await page.cdp.send('Emulation.clearDeviceMetricsOverride');
@@ -3113,7 +3125,7 @@ try {
   await endTurn(cdp, firstPage, options.timeoutMs);
   await waitForPage(cdp, secondPage, `document.querySelector("#turnLabel")?.textContent?.trim() === "你的回合"`, "2P turn", options.timeoutMs);
   handNavigationChecks.portraitTouch = await exercisePortraitHandTouch(cdp, secondPage, options.timeoutMs);
-  handNavigationChecks.shortLandscape = await exerciseVerticalHandNavigation(cdp, secondPage, options.timeoutMs);
+  handNavigationChecks.shortLandscape = await exerciseLandscapeHandNavigation(cdp, secondPage, options.timeoutMs);
   assert.equal(await evaluate(cdp, secondPage, `!document.querySelector('#battleButton').disabled`), true, 'The follower could not enter battle on their first turn');
   openingTurn.followerCanEnterBattle = true;
   const guidanceLayouts = await exerciseGuidanceLayouts(cdp, firstPage, options, roomCode);
@@ -3187,7 +3199,7 @@ try {
   const attackChoicePath = path.join(options.artifactDir, `online-attack-choice-${roomCode}.png`);
   await writeFile(attackChoicePath, Buffer.from((await firstPage.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })).data, 'base64'));
   await click(cdp, firstPage, '.online-attack-details summary');
-  assert.equal(await evaluate(cdp, firstPage, `document.querySelector('.online-attack-details').open`), true);
+  await waitForPage(cdp, firstPage, `document.querySelector('.online-attack-details').open`, 'attack details expand after returning to desktop', options.timeoutMs);
   await firstPage.cdp.send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 1, mobile: false });
   await waitForPage(cdp, firstPage, `(() => {
     const panel = document.querySelector('#choiceActions').getBoundingClientRect();

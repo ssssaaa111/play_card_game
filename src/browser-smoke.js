@@ -361,6 +361,20 @@ function clickSmokeElementCenter(element, label) {
   hit.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y }));
 }
 
+async function waitForOpenDrawer(drawer, label) {
+  // Chrome's virtual-time clock can advance timers without painting the slide-in.
+  // Finish only this drawer's CSS transitions, then check the actual rendered state.
+  for (const animation of drawer.getAnimations()) {
+    if (animation instanceof CSSTransition) animation.finish();
+  }
+  await waitForSmoke(() => {
+    const style = getComputedStyle(drawer);
+    return drawer.classList.contains("is-open") && drawer.getAttribute("aria-hidden") === "false"
+      && style.visibility === "visible" && style.pointerEvents !== "none" && Number(style.opacity) > 0.99
+      && drawer.getClientRects().length > 0;
+  }, () => `${label}: open=${drawer.classList.contains("is-open")}, hidden=${drawer.getAttribute("aria-hidden")}, opacity=${getComputedStyle(drawer).opacity}`);
+}
+
 async function enterSmokeAttackTargeting(ctx, attackerId, resolveTarget, label, { targetClass = "attack-target" } = {}) {
   const targetHighlighted = () => resolveTarget()?.classList.contains(targetClass);
   const attackerSelected = () => {
@@ -2970,7 +2984,7 @@ async function runTrioTributeSummonSmoke(ctx) {
   const timelineToggle = document.querySelector("#timelineDrawerToggle");
   const timelineDrawer = document.querySelector("#timelineDrawer");
   clickSmokeElement(timelineToggle, "trio-tribute-summon: open timeline drawer");
-  await waitForSmoke(() => timelineDrawer?.classList.contains("is-open"), "trio-tribute-summon: timeline drawer opens");
+  await waitForOpenDrawer(timelineDrawer, "trio-tribute-summon: timeline drawer opens");
   clickSmokeElementCenter(logCardLink(ctx.els, "trio-sun-judicator"), "trio-tribute-summon: inspect summoned god");
   await assertCardDetailModal(ctx, trioCard, "trio-tribute-summon");
   if (!ctx.els.cardModal.textContent.includes("召唤需求：3 只祭品")) {
@@ -3742,15 +3756,10 @@ async function runMobileHandChoiceFitBasicSmoke(ctx) {
     throw new Error("mobile-hand-choice-fit-basic: tactical drawer regions are missing");
   }
   clickSmokeElement(timelineToggle, "mobile-hand-choice-fit-basic: open timeline drawer");
-  await waitForSmoke(
-    () => timelineDrawer.classList.contains("is-open")
-      && Number.parseFloat(getComputedStyle(timelineDrawer).opacity) > 0.99
-      && timelineDrawer.getBoundingClientRect().top < arena.getBoundingClientRect().bottom,
-    "mobile-hand-choice-fit-basic: timeline drawer opens"
-  );
+  await waitForOpenDrawer(timelineDrawer, "mobile-hand-choice-fit-basic: timeline drawer opens");
   const timelineRect = timelineDrawer.getBoundingClientRect();
   const arenaRect = arena.getBoundingClientRect();
-  if (timelineRect.top < arenaRect.top - 1 || timelineRect.bottom > arenaRect.bottom + 1) {
+  if (timelineRect.top >= arenaRect.bottom || timelineRect.top < arenaRect.top - 1 || timelineRect.bottom > arenaRect.bottom + 1) {
     throw new Error(
       `mobile-hand-choice-fit-basic: timeline drawer leaves the battlefield ` +
       `(${timelineRect.top}/${timelineRect.bottom} vs ${arenaRect.top}/${arenaRect.bottom})`
@@ -9059,8 +9068,7 @@ async function runChainResolutionReviewSmoke(ctx) {
   const drawerToggle = document.querySelector("#timelineDrawerToggle");
   const docked = drawer.classList.contains("is-docked");
   if (!docked) clickSmokeElementCenter(drawerToggle, "chain-resolution-review: open battle records");
-  await waitForSmoke(() => drawer.getAttribute("aria-hidden") === "false" && Number(getComputedStyle(drawer).opacity) > 0.99,
-    "chain-resolution-review: records are visible");
+  await waitForOpenDrawer(drawer, "chain-resolution-review: records are visible");
   clickSmokeElementCenter(ctx.els.chainHistoryToggle, "chain-resolution-review: expand history");
   await waitForSmoke(
     () => !ctx.els.chainHistoryList.hidden &&
@@ -9483,8 +9491,7 @@ async function runShortLandscapeAttackPreviewSmoke(ctx, { workspace = false } = 
     }
     const openDrawer = async (toggle, drawer) => {
       clickSmokeElementCenter(toggle, `${smokeName}: open ${drawer.id}`);
-      await waitForSmoke(() => drawer.classList.contains("is-open") && Number(getComputedStyle(drawer).opacity) > 0.99,
-        `${smokeName}: ${drawer.id} is visible`);
+      await waitForOpenDrawer(drawer, `${smokeName}: ${drawer.id} is visible`);
       const bounds = drawer.getBoundingClientRect();
       if (bounds.left < arenaRight || bounds.top < tabs.bottom || bounds.bottom > window.innerHeight || bounds.height < 150) {
         throw new Error(`${smokeName}: ${drawer.id} must have room below the tabs`);
@@ -11568,12 +11575,18 @@ async function runPostDuelLogReviewSmoke(ctx) {
     "post-duel-log-review: result review action visible",
     4000
   );
-  clickSmokeElement(ctx.els.modalReviewLog, "post-duel-log-review: open battle log review");
+  clickSmokeElementCenter(ctx.els.modalReviewLog, "post-duel-log-review: open battle log review");
   await waitForSmoke(
     () => !ctx.els.modal.classList.contains("show") && ctx.state.gameOver && ctx.state.gameOverWinner === "player",
     "post-duel-log-review: result closes without resetting duel",
     4000
   );
+  const records = document.querySelector("#timelineDrawer");
+  await waitForOpenDrawer(records, "post-duel-log-review: battle log visible");
+  if (document.activeElement !== ctx.els.timeline || !ctx.els.timeline.querySelector(".timeline-item") ||
+      !ctx.els.timeline.clientHeight || records.dataset.timelineView !== "all") {
+    throw new Error("post-duel-log-review: expected focused, readable, unfiltered battle records");
+  }
   const lockedRulesSnapshot = () => JSON.stringify({
     turn: ctx.state.turn,
     phase: ctx.state.phase,
@@ -11614,8 +11627,13 @@ async function runPostDuelLogReviewSmoke(ctx) {
   if (lockedRulesSnapshot() !== lockedBefore) {
     throw new Error(`post-duel-log-review: inspecting a hand card after game over changed rules state. ${smokeDebug(ctx)}`);
   }
+  // Inspecting the hand closes compact drawers. Reopen through the player control.
+  if (!records.classList.contains("is-open")) {
+    clickSmokeElementCenter(document.querySelector("#timelineDrawerToggle"), "post-duel-log-review: reopen records");
+    await waitForOpenDrawer(records, "post-duel-log-review: records reopened");
+  }
   await waitForSmoke(() => logCardLink(ctx.els, "star-lancer"), "post-duel-log-review: public battle log link", 6000);
-  clickSmokeElement(logCardLink(ctx.els, "star-lancer"), "post-duel-log-review: open log card detail");
+  clickSmokeElementCenter(logCardLink(ctx.els, "star-lancer"), "post-duel-log-review: open log card detail");
   await assertCardDetailModal(ctx, attacker, "post-duel-log-review");
   clickSmokeElement(ctx.els.zoomClose, "post-duel-log-review: close detail");
   await waitForSmoke(() => !ctx.els.cardModal.classList.contains("show"), "post-duel-log-review: detail closes");

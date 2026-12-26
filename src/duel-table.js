@@ -17,6 +17,7 @@ export function createDuelTableController(documentRef = document) {
   const timelineDrawer = documentRef.querySelector("#timelineDrawer");
   const detailToggle = documentRef.querySelector("#detailDrawerToggle");
   const timelineToggle = documentRef.querySelector("#timelineDrawerToggle");
+  const reviewLog = documentRef.querySelector("#modalReviewLog");
   const detailClose = documentRef.querySelector("#detailDrawerClose");
   const timelineClose = documentRef.querySelector("#timelineDrawerClose");
   const detailName = documentRef.querySelector("#detailName");
@@ -500,6 +501,13 @@ export function createDuelTableController(documentRef = document) {
 
   detailToggle?.addEventListener("click", () => toggleDrawer("detail"));
   timelineToggle?.addEventListener("click", () => toggleDrawer("timeline"));
+  function reviewFinishedDuel() {
+    setUtilityMenu(false);
+    setDrawer("timeline", true);
+    setTimelineFilter("all");
+    timeline?.focus({ preventScroll: true });
+  }
+  reviewLog?.addEventListener("click", reviewFinishedDuel);
   detailClose?.addEventListener("click", () => {
     if (setDrawer("detail", false)) detailToggle?.focus({ preventScroll: true });
   });
@@ -649,6 +657,7 @@ export function createDuelTableController(documentRef = document) {
       if (openDrawer) setDrawer(openDrawer, false);
     },
     destroy() {
+      reviewLog?.removeEventListener("click", reviewFinishedDuel);
       detailObserver.disconnect();
       timelineObserver.disconnect();
       chainHistoryObserver.disconnect();

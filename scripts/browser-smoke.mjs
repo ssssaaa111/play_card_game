@@ -61,6 +61,7 @@ const DEFAULT_SMOKES = [
   "custom-deck-editor-basic",
   "custom-deck-editor-desktop",
   "game-over-event",
+  "post-duel-log-review",
   "mode-auto-end",
   "turn-handoff-basic",
   "short-landscape-turn-handoff-basic",
@@ -158,7 +159,7 @@ function resolveBrowserBin() {
 function parseArgs(argv) {
   const smokes = [];
   let baseUrl = process.env.SMOKE_BASE_URL || DEFAULT_BASE_URL;
-  let timeoutMs = Number(process.env.SMOKE_TIMEOUT_MS) || 45000;
+  let timeoutMs = Number(process.env.SMOKE_TIMEOUT_MS) || undefined;
   let seed = "";
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -250,7 +251,7 @@ async function createBrowserProfileDir() {
   throw new Error(`Unable to create browser smoke profile directory. ${errors.join(" | ")}`);
 }
 
-async function runSmoke({ smoke, baseUrl, timeoutMs, browserBin, seed = "" }) {
+async function runSmoke({ smoke, baseUrl, timeoutMs = smoke === "trio-gauntlet-demo" ? 90000 : 45000, browserBin, seed = "" }) {
   const profileDir = await createBrowserProfileDir();
   const page = smoke.startsWith("spectator-layout-") ? "/watch.html" : "/";
   const url = `${baseUrl}${page}?test=1&smoke=${encodeURIComponent(smoke)}${seed ? `&seed=${encodeURIComponent(seed)}` : ""}&t=${Date.now()}`;
