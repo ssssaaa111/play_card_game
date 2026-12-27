@@ -36,7 +36,7 @@ import { createTestSnapshot, scheduleBrowserSmoke } from './browser-smoke.js';
 import { getCardEffectDefinition } from './game-engine.js';
 import { cardDefinitionById, cardInspectorViewModel } from './card-detail.js';
 import { bindCardInspector, renderCardInspector } from './card-inspector-renderer.js';
-import { buildDuelControlsView, renderDuelControls } from './control-renderer.js?v=20261210-turn-handoff-1';
+import { buildDuelControlsView, renderDuelControls } from './control-renderer.js?v=board-choice-1';
 import { createDirectActivationTracker } from './direct-activation.js';
 import {
   hideCardDetailModal,
@@ -1958,6 +1958,11 @@ async function selectHandCard(uid, { directActivate = false } = {}) {
     beginSpellTargetSelection(handIndex, card, action);
     return;
   }
+  // Enter the reversible material picker directly. Resolving still needs confirmation.
+  if (touchArena.matches && !state.pendingFusion && !state.pendingTribute) {
+    if (card.type === "spell" && fusionDefinition(card) && beginFusionSelection(handIndex, card)) return;
+    if (card.type === "monster" && tributeCost(card) > 0 && beginTributeSelection(handIndex, card)) return;
+  }
   render();
   resumePlayerIdleCountdownAfterPassiveIntent();
 }
@@ -1997,6 +2002,13 @@ function currentHandPlacementSelection() {
   };
 }
 
+// The compact picker already shows progress. Keep voice feedback without covering the materials.
+function cueMaterialProgress(text) {
+  if (!touchArena.matches) return cue(text);
+  clearAnnouncement();
+  speak(text);
+}
+
 function beginTributeSelection(handIndex, card) {
   const prepared = prepareTributeSelection(card, handIndex, state.player.field);
   if (!prepared.handled) return false;
@@ -2013,7 +2025,7 @@ function beginTributeSelection(handIndex, card) {
     prepared.pending,
     { zone: "hand", uid: card.uid }
   );
-  cue(buildTributeSelectionDisplay({
+  cueMaterialProgress(buildTributeSelectionDisplay({
     cardName: card.name,
     cost: prepared.pending.cost,
     field: state.player.field,
@@ -2070,7 +2082,7 @@ function toggleTributeSelection(index) {
   state.selected = { zone: "hand", uid: selection.handCard.uid };
   showDetail(selection.card);
   const display = currentTributeSelectionDisplay();
-  cue(`${display.selectionText} ${display.instructionText}`);
+  cueMaterialProgress(`${display.selectionText} ${display.instructionText}`);
   render();
   resetPlayerIdleCountdown();
   return true;
@@ -2188,7 +2200,7 @@ function beginFusionSelection(handIndex, card) {
     { zone: "hand", uid: card.uid }
   );
   if (state.pendingFusion?.resultId) preselectForcedFusionMaterials();
-  cue(currentFusionSelectionDisplay().text);
+  cueMaterialProgress(currentFusionSelectionDisplay().text);
   render();
   resetPlayerIdleCountdown();
   return true;
@@ -2322,7 +2334,7 @@ function selectFusionResult(resultId) {
   info.pending.selectedHandUids = [];
   preselectForcedFusionMaterials();
   state.selected = { zone: "hand", uid: info.card.uid };
-  cue(currentFusionSelectionDisplay().text);
+  cueMaterialProgress(currentFusionSelectionDisplay().text);
   render();
   resetPlayerIdleCountdown();
   return true;
@@ -2387,7 +2399,7 @@ function toggleFusionSelection(index) {
   info.pending.selectedIndexes = selected;
   state.selected = { zone: "hand", uid: info.card.uid };
   showDetail(card);
-  cue(currentFusionSelectionDisplay().text);
+  cueMaterialProgress(currentFusionSelectionDisplay().text);
   render();
   resetPlayerIdleCountdown();
   return true;
@@ -2421,7 +2433,7 @@ function toggleFusionHandSelection(uid) {
   info.pending.selectedHandUids = selected;
   state.selected = { zone: "hand", uid: info.card.uid };
   showDetail(card);
-  cue(currentFusionSelectionDisplay().text);
+  cueMaterialProgress(currentFusionSelectionDisplay().text);
   render();
   resetPlayerIdleCountdown();
   return true;
@@ -6248,6 +6260,7 @@ function render(animationKey = "") {
       : handConfirmLabel(selectedHand?.card),
     selectionMode,
     placementKind: handPlacement?.kind || "",
+    touchArena: touchArena.matches,
     phase: state.phase,
     selectedPlayerMonster,
     selectedPlayerMonsterName: selectedPlayerMonsterCard?.name || "",

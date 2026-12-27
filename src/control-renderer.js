@@ -26,6 +26,7 @@ export function buildDuelControlsView({
   confirmLabel = "确认",
   selectionMode = "",
   placementKind = "",
+  touchArena = false,
   phase = "ready",
   selectedPlayerMonster = false,
   selectedPlayerMonsterName = "",
@@ -73,11 +74,19 @@ export function buildDuelControlsView({
   const modeActionText = selectedMonsterInDefense ? "转攻击" : "转守备";
   let choiceText = "";
   let compactChoiceText = selectionCompactText;
+  const monsterTarget = hasTarget && pendingTarget.effect !== "splitToken" &&
+    ["ownMonster", "enemyMonster"].includes(pendingTarget.mode);
 
   if (hasTarget) {
     choiceText = targetSelectionStatus?.text || targetPrompt;
     compactChoiceText = "";
-    if (pendingTarget.effect !== "splitToken") {
+    if (touchArena && monsterTarget) {
+      const target = targetSelectionStatus?.selectedTarget;
+      const side = pendingTarget.mode === "ownMonster" ? "我方" : "敌方";
+      compactChoiceText = target
+        ? `${pendingTarget.cardName}\n${target.card.name}\n${side}怪兽区 ${target.index + 1}`
+        : `${pendingTarget.cardName}\n点选${side}怪兽\n${targetSelectionStatus?.legalCount ?? 0} 个可选`;
+    } else if (pendingTarget.effect !== "splitToken") {
       compactChoiceText = targetSelectionStatus?.complete
         ? `${pendingTarget.cardName} → ${targetSelectionStatus.selectedName}`
         : `${pendingTarget.cardName} · ${targetSelectionStatus?.legalCount ?? 0} 个可选`;
@@ -160,7 +169,8 @@ export function buildDuelControlsView({
     choice: {
       hidden: !showChoiceActions,
       text: choiceText,
-      compactText: compactChoiceText,
+      compactText: touchArena && (hasFusion || hasTribute)
+        ? compactChoiceText.replace(" · ", "\n") : compactChoiceText,
       confirmText: currentConfirmLabel,
       confirmDisabled: hasTarget ? !targetSelectionStatus?.complete : !selectedHandReady,
       cancelText: cancelLabel,
@@ -173,6 +183,7 @@ export function buildDuelControlsView({
       targetStep: hasTarget ? (singleTarget ? "single" : targetSelectionStatus?.complete ? "confirm" : "select") : "none",
       fusion: hasFusion,
       placement: Boolean(placementKind),
+      boardChoice: Boolean(placementKind) || hasFusion || hasTribute || monsterTarget,
       placementKind,
       material: hasFusion || hasTribute,
       split: pendingTarget?.effect === "splitToken"
@@ -272,6 +283,7 @@ export function renderDuelControls(elements, view) {
     elements.choiceActions.classList.toggle("single-choice", view.choice.single);
     elements.choiceActions.classList.toggle("multiple-choice", view.choice.multiple);
     elements.choiceActions.classList.toggle("placement-choice", view.choice.placement);
+    elements.choiceActions.classList.toggle("board-choice", view.choice.boardChoice);
     elements.choiceActions.dataset.selectionMode = view.choice.selectionMode;
     elements.choiceActions.dataset.placementKind = view.choice.placementKind;
     elements.choiceActions.dataset.targetStep = view.choice.targetStep;

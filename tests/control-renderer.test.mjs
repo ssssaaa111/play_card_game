@@ -261,6 +261,7 @@ test("target and fusion selections block turn controls and expose the correct pr
   assert.equal(fusion.choice.target, false);
   assert.equal(fusion.choice.fusion, true);
   assert.equal(fusion.choice.material, true);
+  assert.equal(fusion.choice.boardChoice, true);
   assert.equal(fusion.choice.text, "星魂融合：选择融合素材 1/2。");
 });
 
@@ -273,6 +274,7 @@ test("mechanics readability prompts survive the extracted control renderer", () 
   });
   assert.match(tribute.choice.text, /已选择 1 \/ 2/);
   assert.equal(tribute.choice.material, true);
+  assert.equal(tribute.choice.boardChoice, true);
 
   const split = buildDuelControlsView({
     started: true,
@@ -283,6 +285,21 @@ test("mechanics readability prompts survive the extracted control renderer", () 
   assert.equal(split.choice.split, true);
   assert.match(split.choice.text, /将生成 2 只/);
 });
+test("monster targets use the board except split previews and off-board lists", () => {
+  const board = pendingTarget => buildDuelControlsView({ started:true, canAct:true, pendingTarget }).choice.boardChoice;
+  assert.equal(board({mode:"ownMonster"}), true);
+  assert.equal(board({mode:"enemyMonster"}), true);
+  assert.equal(board({mode:"ownMonster", effect:"splitToken"}), false);
+  assert.equal(board({mode:"ownGraveCard"}), false);
+  assert.equal(board({mode:"enemyTrap", purpose:"afterAttackTarget"}), false);
+  const target = buildDuelControlsView({
+    touchArena: true,
+    pendingTarget: { mode: "enemyMonster", cardName: "破阵星芒" },
+    targetSelectionStatus: { complete: true, selectedTarget: { card: { name: "苍穹骑手" }, index: 1 } }
+  });
+  assert.equal(target.choice.compactText, "破阵星芒\n苍穹骑手\n敌方怪兽区 2");
+});
+
 test("choice controls distinguish locked and multiple placement candidates", () => {
   const locked = buildDuelControlsView({
     started: true,

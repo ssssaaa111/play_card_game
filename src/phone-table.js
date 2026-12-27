@@ -86,15 +86,15 @@ function installFieldMenus(compact) {
   const field = document.querySelector("#duelField");
   const lane = field.querySelector(".center-line");
   const panel = document.querySelector("#aiPanel");
-  const placing = () => !choice.hidden && choice.classList.contains("placement-choice");
+  const choosing = () => !choice.hidden && choice.classList.contains("board-choice");
   field.addEventListener("click", event => {
-    if (!compact.matches || !placing() || event.target.closest(".slot,.trap-slot,.card,button")) return;
+    if (!compact.matches || !choosing() || event.target.closest(".slot,.trap-slot,.card,button")) return;
     document.querySelector("#choiceCancelBtn").click();
   });
   // Use the inner viewport's coordinates, including on rotated phones.
   function position() {
     if (!compact.matches) return;
-    const bar = placing() ? choice : monster;
+    const bar = choosing() ? choice : monster;
     if (bar.hidden) return;
     const anchor = bar === choice ? field : field.querySelector("#aiField .slot.attack-target-chosen")
       || (panel.classList.contains("attack-target-chosen") && panel)
