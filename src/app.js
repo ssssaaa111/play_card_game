@@ -36,7 +36,7 @@ import { createTestSnapshot, scheduleBrowserSmoke } from './browser-smoke.js';
 import { getCardEffectDefinition } from './game-engine.js';
 import { cardDefinitionById, cardInspectorViewModel } from './card-detail.js';
 import { bindCardInspector, renderCardInspector } from './card-inspector-renderer.js';
-import { buildDuelControlsView, renderDuelControls } from './control-renderer.js?v=board-choice-1';
+import { buildDuelControlsView, renderDuelControls } from './control-renderer.js?v=board-choice-2';
 import { createDirectActivationTracker } from './direct-activation.js';
 import {
   hideCardDetailModal,
@@ -1765,7 +1765,9 @@ function selectPendingSpellTarget(ownerName, index, zone = "field") {
   state.pendingTarget = selectTargetSelection(state.pendingTarget, targetInfo, { source: "player" });
   const display = currentTargetSelectionDisplay();
   playSound("click");
-  cue(targetSelectionConfirmationText(state.pendingTarget, targetInfo));
+  const message = targetSelectionConfirmationText(state.pendingTarget, targetInfo);
+  if (zone === 'grave') cueSelectionProgress(message);
+  else cue(message);
   render();
   resetPlayerIdleCountdown();
   return true;
@@ -2003,7 +2005,7 @@ function currentHandPlacementSelection() {
 }
 
 // The compact picker already shows progress. Keep voice feedback without covering the materials.
-function cueMaterialProgress(text) {
+function cueSelectionProgress(text) {
   if (!touchArena.matches) return cue(text);
   clearAnnouncement();
   speak(text);
@@ -2025,7 +2027,7 @@ function beginTributeSelection(handIndex, card) {
     prepared.pending,
     { zone: "hand", uid: card.uid }
   );
-  cueMaterialProgress(buildTributeSelectionDisplay({
+  cueSelectionProgress(buildTributeSelectionDisplay({
     cardName: card.name,
     cost: prepared.pending.cost,
     field: state.player.field,
@@ -2082,7 +2084,7 @@ function toggleTributeSelection(index) {
   state.selected = { zone: "hand", uid: selection.handCard.uid };
   showDetail(selection.card);
   const display = currentTributeSelectionDisplay();
-  cueMaterialProgress(`${display.selectionText} ${display.instructionText}`);
+  cueSelectionProgress(`${display.selectionText} ${display.instructionText}`);
   render();
   resetPlayerIdleCountdown();
   return true;
@@ -2200,7 +2202,7 @@ function beginFusionSelection(handIndex, card) {
     { zone: "hand", uid: card.uid }
   );
   if (state.pendingFusion?.resultId) preselectForcedFusionMaterials();
-  cueMaterialProgress(currentFusionSelectionDisplay().text);
+  cueSelectionProgress(currentFusionSelectionDisplay().text);
   render();
   resetPlayerIdleCountdown();
   return true;
@@ -2334,7 +2336,7 @@ function selectFusionResult(resultId) {
   info.pending.selectedHandUids = [];
   preselectForcedFusionMaterials();
   state.selected = { zone: "hand", uid: info.card.uid };
-  cueMaterialProgress(currentFusionSelectionDisplay().text);
+  cueSelectionProgress(currentFusionSelectionDisplay().text);
   render();
   resetPlayerIdleCountdown();
   return true;
@@ -2399,7 +2401,7 @@ function toggleFusionSelection(index) {
   info.pending.selectedIndexes = selected;
   state.selected = { zone: "hand", uid: info.card.uid };
   showDetail(card);
-  cueMaterialProgress(currentFusionSelectionDisplay().text);
+  cueSelectionProgress(currentFusionSelectionDisplay().text);
   render();
   resetPlayerIdleCountdown();
   return true;
@@ -2433,7 +2435,7 @@ function toggleFusionHandSelection(uid) {
   info.pending.selectedHandUids = selected;
   state.selected = { zone: "hand", uid: info.card.uid };
   showDetail(card);
-  cueMaterialProgress(currentFusionSelectionDisplay().text);
+  cueSelectionProgress(currentFusionSelectionDisplay().text);
   render();
   resetPlayerIdleCountdown();
   return true;

@@ -389,6 +389,21 @@
           width:auto; min-width:92px; height:40px; min-height:40px;
           padding:0 12px; font:bold 14px system-ui; border-radius:10px;
         }
+        & #handCommand > #choiceActions.board-choice:has(#graveTargets:not([hidden])) {
+          display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+          grid-template-rows:minmax(0,1fr) 40px; width:440px; height:auto;
+          max-height:calc(100dvh - var(--dock) - 72px); padding:5px;
+          & #graveTargets {
+            grid-area:1 / 1 / 2 / -1; grid-template-columns:minmax(0,1fr);
+            overflow:auto; max-height:none; gap:4px; padding:0;
+          }
+          & #graveTargets::before { display:none; }
+          & #graveTargets .target-option.card { min-height:46px; padding:3px 7px; }
+          & #graveTargets .target-option-copy small { font-size:11px; }
+          & #graveTargets .target-option-detail { min-width:48px; font-size:12px; }
+          & #choiceConfirmBtn { grid-area:2 / 1; }
+          & #choiceCancelBtn { grid-area:2 / 2; }
+        }
         /* Fusion only consumes friendly cards. Leave that row and the hand free. */
         & #choiceActions.fusion-choice #fusionPreview:not([hidden]) {
           display:contents;

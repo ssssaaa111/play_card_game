@@ -74,13 +74,19 @@ export function buildDuelControlsView({
   const modeActionText = selectedMonsterInDefense ? "转攻击" : "转守备";
   let choiceText = "";
   let compactChoiceText = selectionCompactText;
+  const graveTarget = touchArena && hasTarget && ["ownGraveMonster", "ownGraveCard"].includes(pendingTarget.mode);
   const monsterTarget = hasTarget && pendingTarget.effect !== "splitToken" &&
     ["ownMonster", "enemyMonster"].includes(pendingTarget.mode);
 
   if (hasTarget) {
     choiceText = targetSelectionStatus?.text || targetPrompt;
     compactChoiceText = "";
-    if (touchArena && monsterTarget) {
+    if (graveTarget) {
+      const action = pendingTarget.mode === "ownGraveMonster" ? "特殊召唤" : "回卡组顶再抽 1";
+      compactChoiceText = targetSelectionStatus?.complete
+        ? `${pendingTarget.cardName}\n${targetSelectionStatus.selectedTarget?.card.name || targetSelectionStatus.selectedName}\n${action}`
+        : `${pendingTarget.cardName}\n点选墓地卡\n${targetSelectionStatus?.legalCount ?? 0} 张可选`;
+    } else if (touchArena && monsterTarget) {
       const target = targetSelectionStatus?.selectedTarget;
       const side = pendingTarget.mode === "ownMonster" ? "我方" : "敌方";
       compactChoiceText = target
@@ -183,7 +189,7 @@ export function buildDuelControlsView({
       targetStep: hasTarget ? (singleTarget ? "single" : targetSelectionStatus?.complete ? "confirm" : "select") : "none",
       fusion: hasFusion,
       placement: Boolean(placementKind),
-      boardChoice: Boolean(placementKind) || hasFusion || hasTribute || monsterTarget,
+      boardChoice: Boolean(placementKind) || hasFusion || hasTribute || monsterTarget || graveTarget,
       placementKind,
       material: hasFusion || hasTribute,
       split: pendingTarget?.effect === "splitToken"

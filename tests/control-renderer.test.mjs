@@ -285,6 +285,18 @@ test("mechanics readability prompts survive the extracted control renderer", () 
   assert.equal(split.choice.split, true);
   assert.match(split.choice.text, /将生成 2 只/);
 });
+test("phone grave choices show the selected name and distinguish revival from recycling", () => {
+  const grave = (mode, status) => buildDuelControlsView({
+    touchArena:true, pendingTarget:{ mode, cardName:"醒星回召" }, targetSelectionStatus:status
+  }).choice;
+  const open = grave("ownGraveMonster", {legalCount:2});
+  assert.equal(open.boardChoice, true);
+  assert.equal(open.confirmDisabled, true);
+  assert.match(open.compactText, /2 张可选/);
+  const locked = { complete:true, singleTarget:true, selectedTarget:{card:{name:"星火信使"}} };
+  assert.equal(grave("ownGraveMonster", locked).compactText, "醒星回召\n星火信使\n特殊召唤");
+  assert.match(grave("ownGraveCard", locked).compactText, /回卡组顶再抽 1/);
+});
 test("monster targets use the board except split previews and off-board lists", () => {
   const board = pendingTarget => buildDuelControlsView({ started:true, canAct:true, pendingTarget }).choice.boardChoice;
   assert.equal(board({mode:"ownMonster"}), true);
