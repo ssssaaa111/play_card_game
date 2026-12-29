@@ -12,7 +12,17 @@ export function aiActionStageAt(progress = 0) {
   return { ...AI_ACTION_STAGES[index], index, total: AI_ACTION_STAGES.length };
 }
 
-export function aiActionStageSummary(action = {}, stage = aiActionStageAt(1)) {
+export function aiActionStageSummary(action = {}, stage = aiActionStageAt(1), compact = false) {
+  // Keep the same two captions across four animation beats on small screens.
+  if (compact) {
+    const targets = [...new Set((action.consequences || []).map(entry => entry.targetLabel)
+      .filter(label => label && label !== action.name))];
+    const summon = action.revealKind === "summon" || action.revealKind === "special-summon";
+    if (!summon && targets.length && (stage.id === "source" || stage.id === "target")) {
+      return `目标 · ${targets.slice(0, 3).join("、")}`;
+    }
+    return action.summary || "行动已经结算";
+  }
   if (stage.id === "source") return `${action.name || "公开卡牌"}成为本次行动来源`;
   if (stage.id === "target") {
     const targets = [...new Set((action.consequences || []).map((entry) => entry.targetLabel).filter(Boolean))];

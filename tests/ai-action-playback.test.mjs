@@ -10,6 +10,19 @@ import {
   aiActionSummary
 } from "../src/ai-action-playback.js";
 
+test("phone captions hold targets and outcomes for two beats each", () => {
+  const action = { name:"星轨枪兵", consequences:[{targetLabel:"你"}, {targetLabel:"你"}], summary:"你 LP −1800" };
+  const caption = progress => aiActionStageSummary(action, aiActionStageAt(progress), true);
+  assert.deepEqual([0,0.3,0.6,0.9].map(caption), ["目标 · 你","目标 · 你","你 LP −1800","你 LP −1800"]);
+  action.consequences = [{targetLabel:action.name}];
+  action.summary = "星轨枪兵 登场";
+  assert.equal(caption(0), action.summary);
+  action.revealKind = "summon";
+  action.consequences.push({targetLabel:"对手"});
+  action.summary = "星轨枪兵 登场；对手抽 1 张卡";
+  assert.equal(caption(0), action.summary);
+});
+
 function harness() {
   let time = 0;
   let serial = 0;

@@ -117,7 +117,7 @@ import {
   aiActionStageAt,
   aiActionStageSummary,
   aiActionSummary
-} from './ai-action-playback.js';
+} from './ai-action-playback.js?v=phone-1';
 import { forcedFusionMaterialSelection, fusionOptionsForCard } from './fusion.js';
 import { buildFusionSelectionView, renderFusionSelectionPanel } from './fusion-selection-renderer.js';
 import {
@@ -1031,9 +1031,11 @@ function renderAiActionCues() {
 
 function renderAiReveal() {
   syncDuelFocusState();
-  renderAiRevealModal(els, pendingAiReveal, {
+  const compact = touchArena.matches;
+  const reveal = compact && pendingAiReveal ? { ...pendingAiReveal, title: pendingAiReveal.name } : pendingAiReveal;
+  renderAiRevealModal(els, reveal, {
     stage: aiPlaybackStage,
-    stageSummary: pendingAiReveal ? aiActionStageSummary(pendingAiReveal, aiPlaybackStage) : ""
+    stageSummary: reveal ? aiActionStageSummary(reveal, aiPlaybackStage, compact) : ""
   });
   els.aiActionDock.hidden = !pendingAiReveal && !aiHistoryOpen;
   els.aiActionDock.dataset.history = String(aiHistoryOpen);
