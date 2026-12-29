@@ -22,6 +22,7 @@ export function trapResponsePromptText(choice, traps = [], activationText = () =
 }
 
 export function buildTrapResponseView({
+  touchArena = false,
   choice = null,
   traps = [],
   chain = [],
@@ -49,10 +50,15 @@ export function buildTrapResponseView({
     .map((trapIndex) => {
       const card = traps[trapIndex];
       if (!card) return null;
+      const display = buildTrapChoiceDisplay(card, { selected: choice.selectedIndex === trapIndex });
+      if (touchArena) {
+        display.effectText = display.effectText.replace(/^盖放后(?:可发动|自动触发)：/, "");
+        display.ariaLabel = `${display.name}，${display.stateLabel}。${display.effectText}`;
+      }
       return {
         trapIndex,
         card,
-        ...buildTrapChoiceDisplay(card, { selected: choice.selectedIndex === trapIndex })
+        ...display
       };
     })
     .filter(Boolean);
@@ -82,7 +88,7 @@ export function buildTrapResponseView({
       : `可响应 ${choices.length} 张 · 本事件限发动 1 张`,
     actionText: selectedCard
       ? singleChoice ? `发动《${selectedCard.name}》` : `发动 ${selectedCard.name} · CL${selectedChainIndex}`
-      : "发动陷阱",
+      : touchArena ? "请先选一张陷阱" : "发动陷阱",
     actionDisabled: !canActivateTrapResponse(choice, traps),
     singleChoice,
     choices,
@@ -250,6 +256,7 @@ function renderChainStack({
 }
 
 export function renderTrapResponsePanel({
+  touchArena = false,
   document,
   elements = {},
   choice = null,
@@ -263,6 +270,7 @@ export function renderTrapResponsePanel({
   onCardClick = () => {}
 } = {}) {
   const view = buildTrapResponseView({
+    touchArena,
     choice,
     traps,
     chain,

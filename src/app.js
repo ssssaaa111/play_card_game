@@ -220,7 +220,7 @@ import {
   syncSetupControlValues
 } from './setup-renderer.js';
 import { renderCombatHud } from './hud-renderer.js';
-import { clearTrapResponsePanel, renderTrapResponsePanel } from './trap-response-renderer.js?v=20261209-short-response-1';
+import { clearTrapResponsePanel, renderTrapResponsePanel } from './trap-response-renderer.js?v=phone-1';
 import {
   ACTION_WINDOWS,
   PHASES,
@@ -3765,6 +3765,7 @@ function closeTrapResponseWindow(playerId, reason) {
 function updateTrapChoicePrompt() {
   if (!state.pendingTrapChoice) return;
   renderTrapResponsePanel({
+    touchArena: touchArena.matches,
     document,
     elements: els,
     choice: state.pendingTrapChoice,

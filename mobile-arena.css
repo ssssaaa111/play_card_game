@@ -1,4 +1,44 @@
 #mobileCommands { display:none; }
+@media (orientation:landscape) and (pointer:coarse) and (max-height:540px) and (min-width:480px) and (max-width:1040px) {
+  #chainModal {
+    & .modal-box.chain {
+      height:auto; max-height:calc(100dvh - 68px); width:min(680px,100%);
+      grid-template-columns:minmax(0,2fr) minmax(0,3fr);
+      grid-template-rows:minmax(0,auto) 44px;
+      grid-template-areas:"context choices" "actions actions";
+      padding:8px; gap:7px; border:1px solid #52728a; background:#091522fa;
+    }
+    & .chain-context { display:flex; flex-direction:column; min-height:0; gap:5px; overflow:auto; }
+    & .chain-heading { flex:none; }
+    & #chainTimer:not([hidden]) { display:block; color:#ffdc89; font-variant-numeric:tabular-nums; }
+    & #chainStatus { font:12px/1.4 system-ui; color:#9bb8cf; }
+    & #chainCompactText { display:block; font:bold 13px/1.4 system-ui; color:#f0f6ff; max-height:none; flex:none; }
+    & #chainText, & .chain-badge { display:none; }
+    & .chain-choices { max-height: min(170px, 45dvh); gap:5px; }
+    & .trap-choice-card { border-radius:9px; min-height:48px; padding:5px; }
+    & .trap-choice-title strong { font-size:13px; }
+    & .trap-choice-effect { font:11px/1.3 system-ui; color:#ccdae7; }
+    & .trap-choice-card.selected { background:#353023; border-color:#ffdc89; }
+    & .chain-actions { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+    & .chain-actions .btn {
+      min-height:44px; min-width:0; padding:2px 6px; font:bold 14px system-ui;
+      border-radius:10px; background:#122033; border:1px solid #536e84; color:#dceafb;
+      box-shadow:none;
+    }
+    & #chainYes:disabled { background:#111b28; border-color:#344357; color:#98a8b9; opacity:1; }
+    & #chainYes:enabled { background:linear-gradient(#ffe4a2,#ffc05d); color:#25180b; border-color:#ffdc85; }
+    & .chain:has(#chainStack:not([hidden])) {
+      grid-template-areas:"heading choices" "prompt choices" "stack stack" "actions actions";
+      grid-template-rows:auto auto minmax(0,auto) 44px;
+      & .chain-context { display:contents; }
+      & #chainStack { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; }
+      & .chain-stack-head, & .chain-stack-state, & .chain-stack-art { display:none; }
+      & .chain-stack-entry { grid-template-columns:30px minmax(0,1fr); min-width:0; }
+      & .chain-stack-card { font-size:13px; }
+      & .chain-resolution-order { grid-column:1 / -1; padding:2px; }
+    }
+  }
+}
 /* Solo touch table. Keep zone coordinates fixed across target changes. */
 @media (orientation:landscape) and (pointer:coarse) and (max-height:540px) and (min-width:480px) and (max-width:1040px) {
   body[data-duel-phase]:not([data-duel-phase="setup"]) #app {

@@ -43,6 +43,21 @@ test("unselected response lists every legal trap without enabling activation", (
   assert.match(view.detailsText, /反击阵列、断链裁决/);
 });
 
+test("phone response prompts for a choice and keeps the condition and result", () => {
+  const card = { ...traps[0], text: "盖放后自动触发：对手攻击时，取消攻击并回复 400 LP。" };
+  const choice = { eventName:"attack", trapIndexes:[0,1], selectedIndex:-1 };
+  const options = { choice, traps:[card, traps[1]], touchArena:true };
+  const view = buildTrapResponseView(options);
+  assert.equal(view.actionDisabled, true);
+  assert.equal(view.actionText, "请先选一张陷阱");
+  assert.equal(view.choices[0].effectText, "对手攻击时，取消攻击并回复 400 LP。");
+  assert.doesNotMatch(view.choices[0].ariaLabel, /自动触发/);
+  assert.equal(buildTrapResponseView({...options, touchArena:false}).choices[0].effectText, card.text);
+  const selected = buildTrapResponseView({...options, choice:{...choice, selectedIndex:0}});
+  assert.equal(selected.actionDisabled, false);
+  assert.match(selected.actionText, /反击阵列 · CL1/);
+});
+
 test("selected first response labels its exact chain position", () => {
   const choice = {
     eventName: "attack",
