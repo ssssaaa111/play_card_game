@@ -263,7 +263,7 @@ import {
   strongestMonster,
   totalAtk,
   weakestMonster
-} from './rules.js';
+} from './rules.js?v=phone-1';
 
 const BROWSER_PARAMS = new URLSearchParams(window.location.search);
 const BROWSER_TEST_MODE = BROWSER_PARAMS.has("test");
@@ -2554,7 +2554,7 @@ async function queuePendingAttack(targetIndex, options = {}) {
   setActionWindow(ACTION_WINDOWS.resolution, { reason: "attack-resolution" });
   showBattlePreview(attacker, target, state.player, state.ai);
   addLog(`攻击预判：${preview}`);
-  cue(preview);
+  cueSelectionProgress(preview);
   render();
   let resolved = false;
   try {
@@ -6031,7 +6031,13 @@ function currentMonsterSelectionHint() {
   }
   if (hasAttackConfirmation()) {
     if (touchArena.matches && Number.isInteger(state.attackPreviewTargetIndex)) {
-      return "再点目标确认攻击";
+      const preview = selectedAttackPreview();
+      if (preview && preview.mode !== "intent") {
+        const { amount, recipient } = preview.compact;
+        const lp = recipient === "我方" ? state.player.lp : state.ai.lp;
+        const result = amount ? `${recipient}预计剩余\n${Math.max(0, lp - amount)} LP` : "双方 LP 不变";
+        return `${result}\n再点目标确认`;
+      }
     }
     if (shortLandscapeViewport.matches) {
       return Number.isInteger(state.attackPreviewTargetIndex)
@@ -6326,6 +6332,18 @@ function render(animationKey = "") {
 
   renderField(els.playerField, state.player, "player", animationKey);
   renderField(els.aiField, state.ai, "ai", animationKey);
+  if (touchArena.matches && state.selected?.zone === "playerField") {
+    const attacker = state.player.field[state.selected.index];
+    for (const slot of els.aiField.querySelectorAll(".slot.attack-target")) {
+      const target = state.ai.field[slot.dataset.index];
+      if (!attacker || !target) continue;
+      const { compact, badge } = makeBattlePreview(attacker, target, state.player, state.ai);
+      const counter = compact.recipient === "我方";
+      slot.dataset.damage = compact.amount ? `${counter ? "我" : "敌"}−${compact.amount}` : badge;
+      slot.dataset.counter = String(counter);
+      slot.setAttribute("aria-label", `${slot.getAttribute("aria-label")}，${compact.detail}`);
+    }
+  }
   renderTraps(els.playerTraps, state.player, "player");
   renderTraps(els.aiTraps, state.ai, "ai");
   renderHand(animationKey);

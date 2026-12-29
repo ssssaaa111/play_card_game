@@ -219,7 +219,7 @@ test("builds structured battle previews with direct LP damage", () => {
     diff: 900
   });
   assert.equal(preview.rows.at(-1).value, "900");
-  assert.deepEqual(preview.compact, { title: "铁壁守卫", detail: "预计对方 −900 LP" });
+  assert.deepEqual(preview.compact, { title: "铁壁守卫", detail: "预计对方 −900 LP", amount: 900, recipient: "对方" });
   assert.match(preview.result, /预计造成 900 点生命值伤害/);
 
   const directPreview = makeBattlePreview(attacker, null, duelist(), duelist());
@@ -227,6 +227,7 @@ test("builds structured battle previews with direct LP damage", () => {
   assert.equal(directPreview.mode, "direct");
   assert.match(directPreview.rows.at(-1).value, /预计造成 1800 点生命值伤害/);
   assert.equal(directPreview.compact.detail, "预计对方 −1800 LP");
+  assert.equal(directPreview.compact.amount, 1800);
 
   const guardPreview = makeBattlePreview(
     attacker,
@@ -238,6 +239,7 @@ test("builds structured battle previews with direct LP damage", () => {
   assert.equal(guardPreview.tone, "guard");
   assert.match(guardPreview.result, /双方怪兽保留/);
   assert.equal(guardPreview.compact.detail, "预计我方 −300 LP");
+  assert.equal(guardPreview.compact.recipient, "我方");
 
   const guardHoldPreview = makeBattlePreview(attacker, monster({ name: "同防守卫", mode: "defense", def: 1800 }), duelist(), duelist());
   assert.equal(guardHoldPreview.badge, "防御");

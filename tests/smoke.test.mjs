@@ -250,7 +250,7 @@ test("index keeps critical app mount points wired", () => {
 test("app uses the extracted rules module", () => {
   const app = readProjectFile("src/app.js");
 
-  assert.match(app, /from '\.\/rules\.js'/);
+  assert.match(app, /from '\.\/rules\.js(?:\?v=[\w.-]+)?'/);
   assert.doesNotMatch(app, /const MAX_LP =/);
   assert.doesNotMatch(app, /const FIELD_SIZE =/);
 });

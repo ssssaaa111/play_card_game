@@ -116,7 +116,7 @@ export function makeAttackIntentPreview(attacker, { targetCount = 0, canDirectAt
 }
 
 function compactBattlePreview(title, amount, recipient = "对方") {
-  return { title, detail: amount ? `预计${recipient} −${amount} LP` : "预计 0 伤害" };
+  return { title, amount, recipient, detail: amount ? `预计${recipient} −${amount} LP` : "预计 0 伤害" };
 }
 
 export function makeBattlePreview(attacker, target, owner = null, rival = null) {
