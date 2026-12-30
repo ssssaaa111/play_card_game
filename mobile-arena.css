@@ -121,7 +121,8 @@
       position:absolute; inset:0; height:100%; width:100%; transform:none; opacity:1; margin:0;
     }
     & .field-monster-card .monster-projection .monster-sprite {
-      position:absolute; inset:0; width:100%; height:100%; object-fit:contain; transform:scale(1.14);
+      position:absolute; inset:0; width:100%; height:100%; object-fit:contain; transform:scale(1.55);
+      filter:brightness(1.25) contrast(1.08);
     }
     & .field-monster-card .card-head {
       position:absolute; inset:0 0 auto; z-index:3; display:block; background:linear-gradient(#060911ef,#0a1327a8);
@@ -139,7 +140,28 @@
     }
     & .zone-row .field-monster-card .stat[data-value]:last-child { color:#a1f4ff; background:#08253aef; }
     & .zone-row .field-monster-card .stat[data-value]::after { position:absolute; inset:0; display:grid; place-items:center; font-size:clamp(10px,1.65vw,15px); }
-    & #duelField .slot .field-state-chip:is(.ready,.selected) { display:none; }
+    & #duelField .slot .field-state-chip { display:none; }
+    & #duelField .zone-row .field-monster-card {
+      overflow:hidden;
+      &.defense { border:1px solid #80ceff; }
+      &.defense .field-card-face {
+        inset:0; aspect-ratio:auto; display:block; padding:0; border:0; box-shadow:none;
+      }
+      &.defense .stat:last-child { background:#105078; color:white; }
+      & .card-state-rail { inset:50% auto auto 1px; transform:translateY(-50%); gap:2px; }
+      & .card-state-chip { font-size:9px; line-height:12px; padding:0 2px; background:#06111ceb; }
+      & .card-state-chip.idle { display:none; }
+      & .card-state-chip:is(.spent,.locked) { color:#fff; }
+      & .card-state-chip.ready { font-size:0; }
+      & .card-state-chip.ready::before { content:"▲"; font-size:10px; color:#87ffe1; }
+      @media (min-width:780px) {
+        & .card-state-chip.ready:only-child { font-size:9px; }
+        & .card-state-chip.ready:only-child::before { content:none; }
+        & .art { width:42%; }
+        & .card-head { left:42%; background:none; }
+        & .card-state-rail { left:42%; }
+      }
+    }
     & .field .slot.attack-target { outline:2px solid #ffbf63; outline-offset:-2px; border-radius:12px; }
     & .field .slot.attack-target-chosen { outline:3px solid #fb6e50; outline-offset:-3px; }
     & .duel-table #duelField .zone-row .slot.attack-target:not(.attack-target-chosen)::after { content:none; }
@@ -166,7 +188,7 @@
     & #aiActionDock { position:fixed; inset:3px 52px auto 6px; height:43px; z-index:20; }
     & #handToolbar:not(:has(button:not([hidden]))) { display:none; }
     @media (max-width:567px) {
-      & .zone-row .field-monster-card .stat[data-value]::after { font-size:9px; letter-spacing:-.6px; }
+      & .zone-row .field-monster-card .stat[data-value]::after { font-size:11px; letter-spacing:-.6px; }
       & .zone-row .field-monster-card > .stats { gap:0; }
       & .field .zone-row { gap:2px; }
       & .hand-panel .hand-title { display:flex; visibility:visible; pointer-events:auto; }
@@ -297,11 +319,18 @@
       opacity:1 !important; filter:none !important;
       box-shadow:inset 0 0 12px #ffbe4e88,0 0 9px #ffb22f88;
     }
+    /* Reserve the centre of each target for the damage estimate. */
+    @media (max-height:380px) {
+      &:has(#aiField .attack-target[data-damage]) #duelField { --enemy-support:0px; --own-support:0px; }
+    }
     & #duelField #aiField .slot.attack-target[data-damage]::after {
       content:attr(data-damage); position:absolute; inset:50% auto auto 50%; transform:translate(-50%,-50%);
       display:grid; place-items:center; border-radius:6px; width:calc(100% - 6px); max-width:86px; height:19px;
       background:#301e0af5; color:#ffde85; border:1px solid currentColor; padding:0;
       font:700 11px/1 system-ui !important; z-index:5; pointer-events:none;
+      @media (min-width:780px) {
+        left:69%; width:54%; height:17px;
+      }
     }
     & #duelField #aiField .slot.attack-target-chosen[data-damage]::after {
       background:#95f2dc; color:#072a25; border-color:#d5fff5;
