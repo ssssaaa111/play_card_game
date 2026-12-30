@@ -297,13 +297,29 @@ test("phone grave choices show the selected name and distinguish revival from re
   assert.equal(grave("ownGraveMonster", locked).compactText, "醒星回召\n星火信使\n特殊召唤");
   assert.match(grave("ownGraveCard", locked).compactText, /回卡组顶再抽 1/);
 });
+test("phone support targeting uses public slot labels for spells and attack effects", () => {
+  const choice = (status, purpose) => buildDuelControlsView({
+    touchArena:true, pendingTarget:{mode:"enemySpellTrap", cardName:"解印射线", purpose},
+    targetSelectionStatus:status
+  }).choice;
+  const open = choice({legalCount:3});
+  assert.equal(open.boardChoice, true);
+  assert.equal(open.confirmDisabled, true);
+  assert.match(open.compactText, /点选敌方魔陷\n3 张可选/);
+  const locked = choice({complete:true, selectedName:"盖放卡牌（敌方魔陷区 2）",
+    selectedTarget:{index:1,card:{name:"镜光反制"}}}, "afterAttackTarget");
+  assert.equal(locked.boardChoice, true);
+  assert.equal(locked.confirmDisabled, false);
+  assert.equal(locked.compactText, "解印射线\n盖放卡牌\n敌方魔陷区 2");
+});
+
 test("monster targets use the board except split previews and off-board lists", () => {
   const board = pendingTarget => buildDuelControlsView({ started:true, canAct:true, pendingTarget }).choice.boardChoice;
   assert.equal(board({mode:"ownMonster"}), true);
   assert.equal(board({mode:"enemyMonster"}), true);
   assert.equal(board({mode:"ownMonster", effect:"splitToken"}), false);
   assert.equal(board({mode:"ownGraveCard"}), false);
-  assert.equal(board({mode:"enemyTrap", purpose:"afterAttackTarget"}), false);
+  assert.equal(board({mode:"enemySpellTrap", purpose:"afterAttackTarget"}), false);
   const target = buildDuelControlsView({
     touchArena: true,
     pendingTarget: { mode: "enemyMonster", cardName: "破阵星芒" },

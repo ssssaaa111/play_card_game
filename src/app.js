@@ -36,7 +36,7 @@ import { createTestSnapshot, scheduleBrowserSmoke } from './browser-smoke.js';
 import { getCardEffectDefinition } from './game-engine.js';
 import { cardDefinitionById, cardInspectorViewModel } from './card-detail.js';
 import { bindCardInspector, renderCardInspector } from './card-inspector-renderer.js';
-import { buildDuelControlsView, renderDuelControls } from './control-renderer.js?v=board-choice-2';
+import { buildDuelControlsView, renderDuelControls } from './control-renderer.js?v=board-choice-3';
 import { createDirectActivationTracker } from './direct-activation.js';
 import {
   hideCardDetailModal,
@@ -6644,6 +6644,9 @@ function renderTraps(root, duelist, owner) {
         return interactWithPendingTrapChoice(index, {
           directActivate: directActivationTracker.register(`trap-response:${index}`)
         });
+      }
+      if (touchArena.matches && !state.pendingTarget && !state.pendingTrapChoice) {
+        return openCardDetail(card);
       }
       state.selected = null;
       clearBattlePreview();

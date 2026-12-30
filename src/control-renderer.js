@@ -1,3 +1,5 @@
+import { isSupportTargetSelection } from "./target-selection.js";
+
 function pending(value) {
   return Boolean(value);
 }
@@ -75,6 +77,7 @@ export function buildDuelControlsView({
   let choiceText = "";
   let compactChoiceText = selectionCompactText;
   const graveTarget = touchArena && hasTarget && ["ownGraveMonster", "ownGraveCard"].includes(pendingTarget.mode);
+  const supportTarget = touchArena && isSupportTargetSelection(pendingTarget);
   const monsterTarget = hasTarget && pendingTarget.effect !== "splitToken" &&
     ["ownMonster", "enemyMonster"].includes(pendingTarget.mode);
 
@@ -86,6 +89,10 @@ export function buildDuelControlsView({
       compactChoiceText = targetSelectionStatus?.complete
         ? `${pendingTarget.cardName}\n${targetSelectionStatus.selectedTarget?.card.name || targetSelectionStatus.selectedName}\n${action}`
         : `${pendingTarget.cardName}\n点选墓地卡\n${targetSelectionStatus?.legalCount ?? 0} 张可选`;
+    } else if (supportTarget) {
+      // selectedName already masks face-down cards and includes the slot number.
+      compactChoiceText = pendingTarget.cardName + "\n" + (targetSelectionStatus?.selectedName?.replace("（", "\n").replace(/）$/, "") ||
+        `点选敌方魔陷\n${targetSelectionStatus?.legalCount ?? 0} 张可选`);
     } else if (touchArena && monsterTarget) {
       const target = targetSelectionStatus?.selectedTarget;
       const side = pendingTarget.mode === "ownMonster" ? "我方" : "敌方";
@@ -189,7 +196,7 @@ export function buildDuelControlsView({
       targetStep: hasTarget ? (singleTarget ? "single" : targetSelectionStatus?.complete ? "confirm" : "select") : "none",
       fusion: hasFusion,
       placement: Boolean(placementKind),
-      boardChoice: Boolean(placementKind) || hasFusion || hasTribute || monsterTarget || graveTarget,
+      boardChoice: Boolean(placementKind) || hasFusion || hasTribute || monsterTarget || graveTarget || supportTarget,
       placementKind,
       material: hasFusion || hasTribute,
       split: pendingTarget?.effect === "splitToken"
